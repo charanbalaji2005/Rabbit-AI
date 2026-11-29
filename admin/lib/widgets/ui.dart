@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
@@ -160,7 +161,170 @@ class _ShimmerState extends State<Shimmer> with SingleTickerProviderStateMixin {
 
 /* ───────────────────────── Surfaces ───────────────────────── */
 
-/// Rounded, softly frosted card.
+/// Liquid Glass surface: backdrop blur + saturation, a translucent white (light) or smoked
+/// (dark) fill that is brighter at the top, a specular highlight along the top edge, a hairline
+/// rim and a soft contact shadow. [tint] replaces the fill (e.g. solid ink for a selected pill).
+class LiquidGlass extends StatelessWidget {
+  const LiquidGlass({super.key, required this.child, this.radius = 22, this.padding = EdgeInsets.zero, this.blur = 22, this.tint, this.shadow = true});
+  final Widget child;
+  final double radius;
+  final EdgeInsetsGeometry padding;
+  final double blur;
+  final Color? tint;
+  final bool shadow;
+
+  static ui.ColorFilter _saturate(double s) {
+    const r = 0.2126, g = 0.7152, b = 0.0722;
+    final i = 1 - s;
+    return ui.ColorFilter.matrix(<double>[r * i + s, g * i, b * i, 0, 0, r * i, g * i + s, b * i, 0, 0, r * i, g * i, b * i + s, 0, 0, 0, 0, 0, 1, 0]);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = context.isDark;
+    final r = BorderRadius.circular(radius);
+    final top = tint ?? (dark ? Colors.white.withValues(alpha: 0.09) : Colors.white.withValues(alpha: 0.72));
+    final bottom = tint?.withValues(alpha: tint!.a * 0.92) ?? (dark ? Colors.white.withValues(alpha: 0.035) : Colors.white.withValues(alpha: 0.5));
+    Widget surface = DecoratedBox(
+      decoration: BoxDecoration(borderRadius: r, gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [top, bottom])),
+      position: DecorationPosition.background,
+      child: CustomPaint(
+        foregroundPainter: _SpecularPainter(radius: radius, dark: dark, tinted: tint != null),
+        child: Padding(padding: padding, child: Material(type: MaterialType.transparency, child: child)),
+      ),
+    );
+    if (blur > 0) {
+      surface = BackdropFilter(filter: ui.ImageFilter.compose(outer: _saturate(dark ? 1.4 : 1.7), inner: ui.ImageFilter.blur(sigmaX: blur, sigmaY: blur)), child: surface);
+    }
+    surface = ClipRRect(borderRadius: r, child: surface);
+    if (!shadow) return surface;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: r,
+        boxShadow: [
+          BoxShadow(color: Colors.black.withValues(alpha: dark ? 0.55 : 0.1), blurRadius: 34, offset: const Offset(0, 14), spreadRadius: -8),
+          BoxShadow(color: Colors.black.withValues(alpha: dark ? 0.35 : 0.06), blurRadius: 3, offset: const Offset(0, 1)),
+        ],
+      ),
+      child: surface,
+    );
+  }
+}
+
+class _SpecularPainter extends CustomPainter {
+  _SpecularPainter({required this.radius, required this.dark, required this.tinted});
+  final double radius;
+  final bool dark, tinted;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rrect = RRect.fromRectAndRadius(Offset.zero & size, Radius.circular(radius)).deflate(0.5);
+    // Hairline rim.
+    canvas.drawRRect(rrect, Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1
+      ..color = (dark ? Colors.white : Colors.black).withValues(alpha: dark ? 0.14 : 0.07));
+    // Specular highlight that fades down from the top edge.
+    canvas.drawRRect(rrect, Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.4
+      ..shader = LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [Colors.white.withValues(alpha: tinted ? 0.35 : (dark ? 0.32 : 0.95)), Colors.white.withValues(alpha: 0)],
+        stops: const [0, 0.45],
+      ).createShader(Offset.zero & size));
+  }
+
+  @override
+  bool shouldRepaint(_SpecularPainter old) => old.dark != dark || old.radius != radius || old.tinted != tinted;
+}
+
+/// Slowly drifting grey blobs on the white / black backdrop, so glass has something to refract.
+class GlassBackdrop extends StatefulWidget {
+  const GlassBackdrop({super.key});
+  @override
+  State<GlassBackdrop> createState() => _GlassBackdropState();
+}
+
+class _GlassBackdropState extends State<GlassBackdrop> with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(seconds: 28));
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (reducedMotion(context)) {
+      _c.stop();
+    } else if (!_c.isAnimating) {
+      _c.repeat();
+    }
+  }
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ac = context.ac;
+    final dark = context.isDark;
+    return ColoredBox(
+      color: ac.bg,
+      child: RepaintBoundary(
+        child: AnimatedBuilder(
+          animation: _c,
+          builder: (context, _) {
+            final t = _c.value * math.pi * 2;
+            Widget blob(double size, double ax, double ay, double ph, double a) => Align(
+                  alignment: Alignment(ax * math.cos(t + ph), ay * math.sin(t * 0.8 + ph)),
+                  child: Container(
+                    width: size,
+                    height: size,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: RadialGradient(colors: [
+                        (dark ? Colors.white : Colors.black).withValues(alpha: a),
+                        (dark ? Colors.white : Colors.black).withValues(alpha: 0),
+                      ]),
+                    ),
+                  ),
+                );
+            return Stack(children: [
+              blob(520, 0.9, 0.7, 0, dark ? 0.07 : 0.06),
+              blob(420, 0.7, 0.9, 2.1, dark ? 0.05 : 0.045),
+              blob(360, 0.95, 0.6, 4.2, dark ? 0.06 : 0.05),
+            ]);
+          },
+        ),
+      ),
+    );
+  }
+}
+
+/// Light / dark / system switch (in memory).
+class ThemeToggle extends StatelessWidget {
+  const ThemeToggle({super.key});
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<ThemeMode>(
+        valueListenable: themeModeNotifier,
+        builder: (context, mode, _) {
+          final dark = context.isDark;
+          return IconButton(
+            tooltip: dark ? 'Switch to light mode' : 'Switch to dark mode',
+            onPressed: () => themeModeNotifier.value = dark ? ThemeMode.light : ThemeMode.dark,
+            icon: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 380),
+              transitionBuilder: (c, a) => RotationTransition(turns: Tween(begin: -0.3, end: 0.0).animate(a), child: ScaleTransition(scale: a, child: c)),
+              child: Icon(dark ? Icons.dark_mode_rounded : Icons.light_mode_rounded, key: ValueKey(dark), size: 20),
+            ),
+          );
+        },
+      );
+}
+
+/// Rounded Liquid Glass card.
 class GlassCard extends StatelessWidget {
   const GlassCard({super.key, required this.child, this.padding = const EdgeInsets.all(18), this.onTap});
   final Widget child;
@@ -168,32 +332,35 @@ class GlassCard extends StatelessWidget {
   final VoidCallback? onTap;
   @override
   Widget build(BuildContext context) {
-    final ac = context.ac;
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    final card = Container(
-      padding: padding,
-      decoration: BoxDecoration(
-        color: ac.surface.withValues(alpha: dark ? 0.85 : 0.92),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: ac.border),
-        boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: dark ? 0.25 : 0.05), blurRadius: 20, offset: const Offset(0, 8))],
-      ),
-      // Own Material so ListTiles, switches and ink inside paint on the card, not behind it.
-      child: Material(type: MaterialType.transparency, child: child),
-    );
+    final card = LiquidGlass(radius: 22, blur: 18, padding: padding, child: child);
     return onTap == null ? card : PressScale(onTap: onTap, child: card);
   }
 }
 
+/// Bold ink-coloured title text (kept for API compatibility; the admin UI is monochrome).
 class GradientText extends StatelessWidget {
   const GradientText(this.text, {super.key, required this.style});
   final String text;
   final TextStyle style;
   @override
-  Widget build(BuildContext context) => ShaderMask(
-        blendMode: BlendMode.srcIn,
-        shaderCallback: (r) => Brand.gradient.createShader(r),
-        child: Text(text, style: style),
+  Widget build(BuildContext context) => Text(text, style: style.copyWith(color: context.ac.ink));
+}
+
+/// Ink-filled rounded tile with a white/black glyph (logo marks, avatars).
+class InkTile extends StatelessWidget {
+  const InkTile({super.key, required this.icon, this.size = 40, this.radius = 12});
+  final IconData icon;
+  final double size, radius;
+  @override
+  Widget build(BuildContext context) => Container(
+        width: size,
+        height: size,
+        decoration: BoxDecoration(
+          color: context.ac.ink,
+          borderRadius: BorderRadius.circular(radius),
+          boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: context.isDark ? 0.5 : 0.2), blurRadius: 12, offset: const Offset(0, 4))],
+        ),
+        child: Icon(icon, color: context.ac.inverse, size: size * 0.5),
       );
 }
 
@@ -250,7 +417,25 @@ class StatusChip extends StatelessWidget {
   }
 }
 
-Color roleColor(String role) => switch (role) { 'owner' => Brand.purple, 'admin' => Brand.indigo, _ => Colors.grey };
+/// Better Auth account provider → readable label + icon (credential = email + password).
+(String, IconData) signInMethod(String providerId) => switch (providerId) {
+      'credential' => ('Email & password', Icons.alternate_email_rounded),
+      'google' => ('Google', Icons.g_mobiledata_rounded),
+      'github' => ('GitHub', Icons.code_rounded),
+      _ => (providerId, Icons.login_rounded),
+    };
+
+/// Which client a session came from, by user agent: the Flutter app, the `rabbit` CLI, or a browser.
+(String, IconData) sessionClient(String userAgent) {
+  final u = userAgent.toLowerCase();
+  if (u.startsWith('rabbit-cli') || u == 'node' || u.startsWith('undici') || u.contains('node-fetch')) return ('CLI', Icons.terminal_rounded);
+  if (u.contains('dart')) return ('App', Icons.smartphone_rounded);
+  if (u.contains('android') || u.contains('iphone') || u.contains('ipad')) return ('Mobile browser', Icons.phone_android_rounded);
+  if (u.isEmpty) return ('Unknown', Icons.devices_other_rounded);
+  return ('Browser', Icons.laptop_rounded);
+}
+
+Color roleColor(String role) => switch (role) { 'owner' => Brand.amber, 'admin' => Brand.indigo, _ => Colors.grey };
 
 class StatCard extends StatelessWidget {
   const StatCard({super.key, required this.label, required this.value, required this.icon, this.sub, this.color = Brand.indigo});
@@ -262,16 +447,12 @@ class StatCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) => GlassCard(
         child: Row(children: [
-          Container(
-            width: 44,
-            height: 44,
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(14),
-              gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [color, color.withValues(alpha: 0.6)]),
-              boxShadow: [BoxShadow(color: color.withValues(alpha: 0.35), blurRadius: 12, offset: const Offset(0, 4))],
-            ),
-            child: Icon(icon, color: Colors.white, size: 22),
-          ),
+          // Monochrome tile; a status colour (green/amber/red) still shows as a small dot.
+          Stack(clipBehavior: Clip.none, children: [
+            InkTile(icon: icon, size: 44, radius: 14),
+            if (color == Brand.emerald || color == Brand.amber || color == Brand.red)
+              Positioned(right: -2, top: -2, child: Container(width: 11, height: 11, decoration: BoxDecoration(color: color, shape: BoxShape.circle, border: Border.all(color: context.ac.surface, width: 2)))),
+          ]),
           const SizedBox(width: 14),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -447,13 +628,13 @@ Future<T?> showAdminDialog<T>(BuildContext context, WidgetBuilder builder, {bool
       context: context,
       barrierDismissible: dismissible,
       barrierLabel: 'Close',
-      barrierColor: Colors.black.withValues(alpha: 0.3),
-      transitionDuration: const Duration(milliseconds: 320),
+      barrierColor: Colors.black.withValues(alpha: 0.22),
+      transitionDuration: const Duration(milliseconds: 340),
       pageBuilder: (ctx, _, _) => builder(ctx),
       transitionBuilder: (ctx, a, _, child) {
         final c = CurvedAnimation(parent: a, curve: Curves.easeOutBack, reverseCurve: Curves.easeInCubic);
         return BackdropFilter(
-          filter: ui.ImageFilter.blur(sigmaX: 6 * a.value, sigmaY: 6 * a.value),
+          filter: ui.ImageFilter.blur(sigmaX: 14 * a.value, sigmaY: 14 * a.value),
           child: FadeTransition(opacity: a, child: ScaleTransition(scale: Tween(begin: 0.9, end: 1.0).animate(c), child: child)),
         );
       },
@@ -463,13 +644,13 @@ Future<bool> confirmAction(BuildContext context, {required String title, require
   final r = await showAdminDialog<bool>(
     context,
     (ctx) => AlertDialog(
-      icon: Icon(danger ? Icons.warning_amber_rounded : Icons.help_outline_rounded, color: danger ? Brand.red : Brand.indigo),
+      icon: Icon(danger ? Icons.warning_amber_rounded : Icons.help_outline_rounded, color: danger ? Brand.red : context.ac.ink),
       title: Text(title),
       content: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 420), child: Text(message)),
       actions: [
         TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
         FilledButton(
-          style: danger ? FilledButton.styleFrom(backgroundColor: Brand.red) : null,
+          style: danger ? dangerButtonStyle() : null,
           onPressed: () => Navigator.pop(ctx, true),
           child: Text(confirm),
         ),
@@ -509,7 +690,7 @@ class _PromptDialogState extends State<_PromptDialog> {
         actions: [
           TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
           FilledButton(
-            style: widget.danger ? FilledButton.styleFrom(backgroundColor: Brand.red) : null,
+            style: widget.danger ? dangerButtonStyle() : null,
             onPressed: widget.required && _c.text.trim().isEmpty ? null : () => Navigator.pop(context, _c.text.trim()),
             child: Text(widget.confirm),
           ),
@@ -553,7 +734,7 @@ class _TypeDialogState extends State<_TypeDialog> {
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
           FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: Brand.red),
+            style: dangerButtonStyle(),
             onPressed: _c.text.trim() == widget.expected ? () => Navigator.pop(context, true) : null,
             child: Text(widget.confirm),
           ),

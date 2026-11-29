@@ -7,6 +7,7 @@ import { platform } from "node:process";
 import * as config from "./config.mjs";
 import { ApiError, json, request } from "./api.mjs";
 import { brand, c, fail, gradient, info, ok, prompt, secret, select, spinner, warn } from "./ui.mjs";
+import { PAGE } from "./page.mjs";
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const b64url = (buf) => buf.toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
@@ -19,13 +20,6 @@ export function openBrowser(url) {
     spawn(cmd, args, { stdio: "ignore", detached: true }).on("error", () => {}).unref();
   } catch { /* the URL is printed too */ }
 }
-
-const PAGE = (title, body, good) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Rabbit AI CLI</title>
-<style>body{font-family:system-ui,sans-serif;background:#0a0a0b;color:#f5f5f4;display:grid;place-items:center;min-height:100vh;margin:0;text-align:center}
-main{max-width:420px;padding:40px 32px;border-radius:28px;background:#141416;border:1px solid #2a2a2e}
-.orb{width:72px;height:72px;margin:0 auto 20px;border-radius:50%;background:${good ? "conic-gradient(from 200deg,#8b5cf6,#6366f1,#a855f7,#2dd4bf,#8b5cf6)" : "#3f1d1d"};box-shadow:0 0 48px ${good ? "#8b5cf680" : "#ef444460"}}
-h1{font-size:22px;margin:0 0 10px}p{color:#a8a29e;margin:0;line-height:1.5}code{color:#2dd4bf}</style></head>
-<body><main><div class="orb"></div><h1>${title}</h1><p>${body}</p></main></body></html>`;
 
 const escapeHtml = (t) => String(t).replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]);
 

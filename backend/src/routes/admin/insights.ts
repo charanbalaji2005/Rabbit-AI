@@ -10,7 +10,7 @@ export const adminInsights = new Hono<AdminEnv>();
 
 adminInsights.get("/stats", async (c) => {
   const db = c.get("db");
-  const [totals, signups, messages, byProvider, byStatus, freeToday, topUsers, limit] = await Promise.all([
+  const [totals, signups, messages, byProvider, byStatus, freeToday, topUsers, limit, signIn] = await Promise.all([
     db.execute(sql`select
       (select count(*) from "user")::int as users,
       (select count(*) from "user" where created_at > now() - interval '7 days')::int as users7d,
@@ -38,6 +38,8 @@ adminInsights.get("/stats", async (c) => {
     db.execute(sql`select u.id, u.name, u.email, count(m.id)::int as messages from messages m join "user" u on u.id = m.user_id
       where m.created_at > now() - interval '30 days' and m.role = 'user' group by u.id order by 4 desc limit 8`),
     freeDailyLimit(db, c.env),
+    // credential = email + password; google / github = social sign-in (app, website or CLI).
+    db.execute(sql`select provider_id, count(distinct user_id)::int as users from account group by 1 order by 2 desc`),
   ]);
   const t = totals.rows[0] ?? {};
   return c.json({
@@ -55,6 +57,7 @@ adminInsights.get("/stats", async (c) => {
     },
     freeTier: { todayMessages: num(freeToday.rows[0]?.messages), todayUsers: num(freeToday.rows[0]?.users), dailyLimit: limit },
     topUsers: topUsers.rows.map((r) => ({ id: r.id, name: r.name, email: r.email, messages: num(r.messages) })),
+    signInMethods: signIn.rows.map((r) => ({ provider: r.provider_id, users: num(r.users) })),
   });
 });
 
@@ -104,14 +107,23 @@ adminInsights.put("/settings", requireOwner, requireElevated, zValidator("json",
 
 adminInsights.get("/system", (c) => {
   const e = c.env;
+  const base = e.BETTER_AUTH_URL.replace(/\/+$/, "");
   return c.json({
     env: {
       appEnv: e.APP_ENV, freeTierGroq: Boolean(e.GROQ_API_KEY), freeGemini: Boolean(e.GEMINI_API_KEY), serverOpenAI: Boolean(e.OPENAI_API_KEY),
       workersAI: Boolean(e.AI), email: Boolean(e.RESEND_API_KEY), googleSignIn: Boolean(e.GOOGLE_CLIENT_ID && e.GOOGLE_CLIENT_SECRET),
+      githubSignIn: Boolean(e.GITHUB_CLIENT_ID && e.GITHUB_CLIENT_SECRET),
       ipAllowlist: Boolean(e.ADMIN_IP_ALLOWLIST?.trim()),
     },
+    // Groq powers the free tier and is the default AI in the app and the CLI.
+    defaultAI: e.GROQ_API_KEY ? { provider: "Groq", model: e.GROQ_DEFAULT_MODEL?.trim() || "llama-3.3-70b-versatile" } : null,
+    auth: {
+      cliLoginUrl: `${base}/cli/login`,
+      googleCallback: `${base}/api/auth/callback/google`,
+      githubCallback: `${base}/api/auth/callback/github`,
+    },
     defaults: DEFAULT_SETTINGS,
-    version: "1.0.0",
+    version: "1.1.0",
     serverTime: new Date().toISOString(),
   });
 });

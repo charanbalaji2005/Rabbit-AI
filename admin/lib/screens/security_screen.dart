@@ -143,7 +143,7 @@ class _SecurityScreenState extends ConsumerState<SecurityScreen> {
       Align(
         alignment: Alignment.centerRight,
         child: FilledButton.icon(
-          style: FilledButton.styleFrom(backgroundColor: Brand.red),
+          style: dangerButtonStyle(),
           onPressed: () async {
             if (await confirmAction(context, title: 'Sign out?', message: 'Your admin session ends on the server.', confirm: 'Sign out')) {
               await session.signOut(reason: 'You signed out.');

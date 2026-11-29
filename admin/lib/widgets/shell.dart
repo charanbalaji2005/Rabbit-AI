@@ -23,6 +23,7 @@ const navItems = [
   NavItem('/finetune', 'Fine-tune jobs', Icons.model_training_rounded),
   NavItem('/usage', 'Usage', Icons.insights_rounded),
   NavItem('/database', 'Database', Icons.storage_rounded),
+  NavItem('/server-keys', 'AI keys', Icons.key_rounded),
   NavItem('/settings', 'Settings', Icons.tune_rounded, ownerOnly: true),
   NavItem('/emails', 'Update emails', Icons.campaign_rounded, ownerOnly: true),
   NavItem('/audit', 'Audit log', Icons.receipt_long_rounded),
@@ -79,20 +80,49 @@ class _AdminShellState extends ConsumerState<AdminShell> {
     if (wide) {
       return Scaffold(
         body: Row(children: [
-          SizedBox(width: 248, child: _Sidebar(selected: sel)),
-          VerticalDivider(width: 1, color: context.ac.border),
+          // Floating glass sidebar over the backdrop.
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 12, 0, 12),
+            child: SizedBox(width: 252, child: LiquidGlass(radius: 26, blur: 26, child: _Sidebar(selected: sel))),
+          ),
           Expanded(child: content),
         ]),
       );
     }
     return Scaffold(
-      appBar: AppBar(
-        title: Text(navItems[sel].label, style: const TextStyle(fontWeight: FontWeight.w800)),
-        backgroundColor: context.ac.bg,
-        surfaceTintColor: Colors.transparent,
-        actions: const [_ElevationChip(), SizedBox(width: 10)],
+      extendBodyBehindAppBar: false,
+      appBar: PreferredSize(
+        preferredSize: const Size.fromHeight(64),
+        child: SafeArea(
+          bottom: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(10, 8, 10, 0),
+            child: LiquidGlass(
+              radius: 999,
+              blur: 22,
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              child: Row(children: [
+                Builder(builder: (ctx) => IconButton(tooltip: 'Menu', icon: const Icon(Icons.menu_rounded), onPressed: () => Scaffold.of(ctx).openDrawer())),
+                Expanded(
+                  child: AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 260),
+                    child: Text(navItems[sel].label, key: ValueKey(sel), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 17)),
+                  ),
+                ),
+                const _ElevationChip(),
+                const ThemeToggle(),
+              ]),
+            ),
+          ),
+        ),
       ),
-      drawer: Drawer(backgroundColor: context.ac.bg, child: SafeArea(child: _Sidebar(selected: sel, inDrawer: true))),
+      drawer: Drawer(
+        width: 290,
+        child: Padding(
+          padding: const EdgeInsets.all(10),
+          child: SafeArea(child: LiquidGlass(radius: 26, blur: 28, child: _Sidebar(selected: sel, inDrawer: true))),
+        ),
+      ),
       body: content,
     );
   }
@@ -115,27 +145,29 @@ class _Sidebar extends ConsumerWidget {
           Padding(
             padding: const EdgeInsets.fromLTRB(18, 22, 18, 18),
             child: Row(children: [
-              Container(
-                width: 36,
-                height: 36,
-                decoration: BoxDecoration(borderRadius: BorderRadius.circular(11), gradient: Brand.gradient),
-                child: const Icon(Icons.admin_panel_settings_rounded, color: Colors.white, size: 20),
-              ),
+              const InkTile(icon: Icons.admin_panel_settings_rounded, size: 36, radius: 11),
               const SizedBox(width: 10),
-              const Expanded(child: GradientText('Rabbit Admin', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, letterSpacing: -0.4))),
+              const Expanded(child: Text('Rabbit Admin', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, letterSpacing: -0.4))),
+              if (!inDrawer) const ThemeToggle(),
             ]),
           ),
           Expanded(
             child: ListView(padding: const EdgeInsets.symmetric(horizontal: 10), children: [
-              for (final (i, n) in items.indexed)
-                Reveal(
-                  index: i,
-                  offset: 8,
-                  child: _NavTile(item: n, active: navItems.indexOf(n) == selected, onTap: () {
-                    if (inDrawer) Navigator.of(context).pop();
-                    context.go(n.path);
-                  }),
-                ),
+              // A single glass pill slides between items instead of each tile lighting up.
+              Stack(children: [
+                _SlidingHighlight(index: items.indexWhere((n) => navItems.indexOf(n) == selected)),
+                Column(children: [
+                  for (final (i, n) in items.indexed)
+                    Reveal(
+                      index: i,
+                      offset: 8,
+                      child: _NavTile(item: n, active: navItems.indexOf(n) == selected, onTap: () {
+                        if (inDrawer) Navigator.of(context).pop();
+                        context.go(n.path);
+                      }),
+                    ),
+                ]),
+              ]),
             ]),
           ),
           if (admin != null)
@@ -200,41 +232,57 @@ class _NavTileState extends State<_NavTile> {
   Widget build(BuildContext context) {
     final ac = context.ac;
     final a = widget.active;
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 2),
-      child: MouseRegion(
-        onEnter: (_) => setState(() => _hover = true),
-        onExit: (_) => setState(() => _hover = false),
-        child: PressScale(
-          onTap: widget.onTap,
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 260),
-            curve: Curves.easeOutCubic,
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(14),
-              gradient: a ? LinearGradient(colors: [Brand.indigo.withValues(alpha: 0.16), Brand.purple.withValues(alpha: 0.08)]) : null,
-              color: a ? null : (_hover ? ac.raised : Colors.transparent),
-              border: Border.all(color: a ? Brand.indigo.withValues(alpha: 0.3) : Colors.transparent),
+    return SizedBox(
+      height: _navItemHeight,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 2),
+        child: MouseRegion(
+          onEnter: (_) => setState(() => _hover = true),
+          onExit: (_) => setState(() => _hover = false),
+          child: PressScale(
+            onTap: widget.onTap,
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 220),
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              decoration: BoxDecoration(borderRadius: BorderRadius.circular(16), color: !a && _hover ? ac.ink.withValues(alpha: 0.05) : Colors.transparent),
+              child: Row(children: [
+                AnimatedScale(
+                  scale: a || _hover ? 1.12 : 1,
+                  duration: const Duration(milliseconds: 220),
+                  curve: Curves.easeOutBack,
+                  child: Icon(widget.item.icon, size: 20, color: a ? ac.ink : ac.muted),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: AnimatedDefaultTextStyle(
+                    duration: const Duration(milliseconds: 200),
+                    style: DefaultTextStyle.of(context).style.merge(TextStyle(fontWeight: a ? FontWeight.w800 : FontWeight.w600, color: a ? ac.ink : ac.muted)),
+                    child: Text(widget.item.label, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  ),
+                ),
+              ]),
             ),
-            child: Row(children: [
-              AnimatedScale(
-                scale: a || _hover ? 1.12 : 1,
-                duration: const Duration(milliseconds: 220),
-                curve: Curves.easeOutBack,
-                child: Icon(widget.item.icon, size: 20, color: a ? Brand.indigo : ac.muted),
-              ),
-              const SizedBox(width: 12),
-              Expanded(child: Text(widget.item.label, style: TextStyle(fontWeight: a ? FontWeight.w800 : FontWeight.w600, color: a ? ac.ink : ac.muted))),
-              AnimatedOpacity(
-                opacity: a ? 1 : 0,
-                duration: const Duration(milliseconds: 200),
-                child: Container(width: 6, height: 6, decoration: const BoxDecoration(shape: BoxShape.circle, gradient: Brand.gradient)),
-              ),
-            ]),
           ),
         ),
       ),
+    );
+  }
+}
+
+const _navItemHeight = 48.0;
+
+/// Glass pill behind the selected nav item; springs to the new item when the route changes.
+class _SlidingHighlight extends StatelessWidget {
+  const _SlidingHighlight({required this.index});
+  final int index;
+  @override
+  Widget build(BuildContext context) {
+    if (index < 0) return const SizedBox.shrink();
+    return AnimatedPadding(
+      duration: reducedMotion(context) ? Duration.zero : const Duration(milliseconds: 520),
+      curve: Curves.easeOutBack,
+      padding: EdgeInsets.only(top: index * _navItemHeight + 2),
+      child: SizedBox(height: _navItemHeight - 4, child: LiquidGlass(radius: 16, blur: 0, shadow: true, child: const SizedBox.expand())),
     );
   }
 }

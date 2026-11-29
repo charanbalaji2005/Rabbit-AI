@@ -60,7 +60,7 @@ class _ElevateDialogState extends State<_ElevateDialog> {
         icon: Container(
           width: 52,
           height: 52,
-          decoration: const BoxDecoration(shape: BoxShape.circle, gradient: Brand.gradient),
+          decoration: BoxDecoration(shape: BoxShape.circle, color: context.ac.ink),
           child: const Icon(Icons.verified_user_rounded, color: Colors.white),
         ),
         title: const Text('Confirm it’s you'),

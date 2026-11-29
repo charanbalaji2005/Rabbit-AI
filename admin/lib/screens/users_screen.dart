@@ -208,7 +208,7 @@ class _UserDetailScreenState extends ConsumerState<UserDetailScreen> {
             ),
           OutlinedButton.icon(
             onPressed: () async {
-              if (await confirmAction(context, title: 'Sign out everywhere?', message: 'All of $email’s app sessions will end.')) {
+              if (await confirmAction(context, title: 'Sign out everywhere?', message: 'All of $email’s sessions (app, CLI and browser) will end.')) {
                 await _act(() => api.post('$_base/revoke-sessions'), 'Sessions revoked');
               }
             },
@@ -255,7 +255,7 @@ class _UserDetailScreenState extends ConsumerState<UserDetailScreen> {
               label: const Text('Issue admin setup code'),
             ),
           FilledButton.icon(
-            style: FilledButton.styleFrom(backgroundColor: Brand.red),
+            style: dangerButtonStyle(),
             onPressed: isSelf
                 ? null
                 : () async {
@@ -290,7 +290,7 @@ class _UserDetailScreenState extends ConsumerState<UserDetailScreen> {
                     width: 56,
                     height: 56,
                     alignment: Alignment.center,
-                    decoration: const BoxDecoration(shape: BoxShape.circle, gradient: Brand.gradient),
+                    decoration: BoxDecoration(shape: BoxShape.circle, color: context.ac.ink),
                     child: Text('${u['name']}'.isEmpty ? '?' : '${u['name']}'[0].toUpperCase(), style: const TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.w800)),
                   ),
                   const SizedBox(width: 16),
@@ -367,7 +367,7 @@ class _UserDetailScreenState extends ConsumerState<UserDetailScreen> {
             Reveal(
               index: 9,
               child: SectionCard(
-                title: 'App sessions (${sessions.length})',
+                title: 'Sessions (${sessions.length})',
                 icon: Icons.devices_rounded,
                 child: sessions.isEmpty
                     ? const EmptyView('No active sessions', icon: Icons.devices_other_rounded)
@@ -375,8 +375,12 @@ class _UserDetailScreenState extends ConsumerState<UserDetailScreen> {
                         for (final s in sessions)
                           ListTile(
                             contentPadding: EdgeInsets.zero,
-                            leading: Icon(_deviceIcon('${s['userAgent']}')),
-                            title: Text('${s['ipAddress'] ?? 'unknown IP'}', style: mono(context)),
+                            leading: Icon(sessionClient('${s['userAgent'] ?? ''}').$2),
+                            title: Row(children: [
+                              Flexible(child: Text('${s['ipAddress'] ?? 'unknown IP'}', style: mono(context), overflow: TextOverflow.ellipsis)),
+                              const SizedBox(width: 8),
+                              StatusChip(sessionClient('${s['userAgent'] ?? ''}').$1),
+                            ]),
                             subtitle: Text('${_shortUa('${s['userAgent'] ?? ''}')}\nstarted ${fmtDate(s['createdAt'])} · expires ${fmtDate(s['expiresAt'])}', style: TextStyle(color: context.ac.faint, fontSize: 12)),
                             isThreeLine: true,
                           ),
@@ -390,7 +394,11 @@ class _UserDetailScreenState extends ConsumerState<UserDetailScreen> {
                 icon: Icons.login_rounded,
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Wrap(spacing: 6, runSpacing: 6, children: [
-                    for (final a in accounts) StatusChip('${a['providerId']} · ${fmtDate(a['createdAt']).split(' ').first}', icon: a['providerId'] == 'google' ? Icons.g_mobiledata_rounded : Icons.password_rounded),
+                    for (final a in accounts)
+                      Builder(builder: (_) {
+                        final (label, icon) = signInMethod('${a['providerId']}');
+                        return StatusChip('$label · since ${fmtDate(a['createdAt']).split(' ').first}', icon: icon, color: Brand.indigo);
+                      }),
                     if (accounts.isEmpty) const Text('—'),
                   ]),
                   const SizedBox(height: 16),
@@ -454,12 +462,6 @@ Widget _kv(BuildContext context, String k, String v, {bool mono = false}) => Pad
         Expanded(child: SelectableText(v, style: mono ? TextStyle(fontFamily: 'monospace', fontFamilyFallback: const ['Consolas', 'Menlo'], fontSize: 12.5, color: context.ac.ink) : const TextStyle(fontWeight: FontWeight.w600))),
       ]),
     );
-
-IconData _deviceIcon(String ua) {
-  final u = ua.toLowerCase();
-  if (u.contains('android') || u.contains('iphone') || u.contains('dart')) return Icons.smartphone_rounded;
-  return Icons.laptop_rounded;
-}
 
 String _shortUa(String ua) => ua.length > 70 ? '${ua.substring(0, 70)}…' : (ua.isEmpty ? 'unknown device' : ua);
 

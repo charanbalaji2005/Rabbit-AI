@@ -9,6 +9,7 @@ import 'core/router.dart';
 import 'core/session.dart';
 import 'core/theme.dart';
 import 'widgets/security_dialogs.dart';
+import 'widgets/ui.dart';
 
 void main() {
   final session = AdminSession(AdminApi());
@@ -50,22 +51,30 @@ class _AdminAppState extends State<AdminApp> {
     super.dispose();
   }
 
+  late final ThemeData _light = buildAdminTheme(Brightness.light, googleFonts: widget.googleFonts);
+  late final ThemeData _dark = buildAdminTheme(Brightness.dark, googleFonts: widget.googleFonts);
+
   @override
-  Widget build(BuildContext context) => MaterialApp.router(
-        title: 'Rabbit AI Admin',
-        debugShowCheckedModeBanner: false,
-        theme: buildAdminTheme(Brightness.light, googleFonts: widget.googleFonts),
-        darkTheme: buildAdminTheme(Brightness.dark, googleFonts: widget.googleFonts),
-        themeMode: ThemeMode.system,
-        scaffoldMessengerKey: messengerKey,
-        routerConfig: _router,
-        // Any pointer input counts as activity for the idle sign-out.
-        builder: (context, child) => Listener(
-          behavior: HitTestBehavior.translucent,
-          onPointerDown: (_) => widget.session.touch(),
-          onPointerSignal: (_) => widget.session.touch(),
-          onPointerHover: (_) => widget.session.touch(),
-          child: child ?? const SizedBox.shrink(),
+  Widget build(BuildContext context) => ValueListenableBuilder<ThemeMode>(
+        valueListenable: themeModeNotifier,
+        builder: (context, mode, _) => MaterialApp.router(
+          title: 'Rabbit AI Admin',
+          debugShowCheckedModeBanner: false,
+          theme: _light,
+          darkTheme: _dark,
+          themeMode: mode,
+          themeAnimationDuration: const Duration(milliseconds: 420),
+          scaffoldMessengerKey: messengerKey,
+          routerConfig: _router,
+          // Every page sits on the animated monochrome backdrop; glass surfaces blur it.
+          // Any pointer input counts as activity for the idle sign-out.
+          builder: (context, child) => Listener(
+            behavior: HitTestBehavior.translucent,
+            onPointerDown: (_) => widget.session.touch(),
+            onPointerSignal: (_) => widget.session.touch(),
+            onPointerHover: (_) => widget.session.touch(),
+            child: Stack(children: [const Positioned.fill(child: GlassBackdrop()), child ?? const SizedBox.shrink()]),
+          ),
         ),
       );
 }

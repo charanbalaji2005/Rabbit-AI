@@ -47,8 +47,8 @@ describe("shared chat web page", () => {
     expect(renderSharePage(null, "x", env)).toContain("This link isn’t available");
   });
 
-  // Saved for a visual check in a real browser.
-  writeFileSync(`${process.env.SHARE_PREVIEW_DIR ?? "."}/share-preview.html`, html);
+  // Saved for a visual check in a real browser, only when asked (SHARE_PREVIEW_DIR=<folder>).
+  if (process.env.SHARE_PREVIEW_DIR) writeFileSync(`${process.env.SHARE_PREVIEW_DIR}/share-preview.html`, html);
 });
 
 describe("Android App Links", () => {
