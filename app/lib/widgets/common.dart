@@ -176,14 +176,19 @@ class _GPainter extends CustomPainter {
 }
 
 class NxAvatar extends StatelessWidget {
-  const NxAvatar({super.key, required this.initial, this.dataUri, this.size = 36, this.color = const Color(0xFF4FA3FF)});
+  const NxAvatar({super.key, required this.initial, this.dataUri, this.size = 36, this.color = const Color(0xFF4FA3FF), this.seed});
   final String initial;
   final String? dataUri;
   final double size;
   final Color color;
 
+  /// With no photo, show a random 3D agent avatar picked from this (user id/email).
+  final String? seed;
+
   @override
   Widget build(BuildContext context) {
+    final agent = AgentAvatarSpec.parse(dataUri) ?? (dataUri == null && seed != null && seed!.isNotEmpty ? AgentAvatarSpec.fromSeed(seed!) : null);
+    if (agent != null) return AgentAvatar(spec: agent, size: size);
     final bytes = _decode(dataUri);
     return Container(
       width: size,
@@ -328,7 +333,9 @@ class LoadingButton extends StatelessWidget {
   final DepthVariant variant;
 
   @override
-  Widget build(BuildContext context) => DepthButton(
+  Widget build(BuildContext context) => variant == DepthVariant.dark
+      ? GlowCta(onPressed: onPressed, label: label, loading: loading, height: height, leading: icon, icon: Icons.arrow_forward_rounded)
+      : DepthButton(
         onPressed: loading ? null : onPressed,
         variant: variant,
         height: height,

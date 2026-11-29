@@ -13,7 +13,10 @@ enum AvatarStyle {
   sphere('Sphere'),
   cube('Cube'),
   blob('Blob'),
-  saturn('Saturn');
+  saturn('Saturn'),
+  bunny('Bunny'),
+  capsule('Capsule'),
+  crystal('Crystal');
 
   const AvatarStyle(this.label);
   final String label;
@@ -30,8 +33,16 @@ class DotPalette {
   static const lagoon = DotPalette(Color(0xFF38BDF8), Color(0xFF2563EB), Color(0xFF2DD4BF));
   static const orchid = DotPalette(Color(0xFFC084FC), Color(0xFFDB2777), Color(0xFF818CF8));
   static const graphite = DotPalette(Color(0xFF9CA3AF), Color(0xFF4B5563), Color(0xFFD1D5DB));
+  static const mint = DotPalette(Color(0xFF34D399), Color(0xFF059669), Color(0xFFA7F3D0));
+  static const sunset = DotPalette(Color(0xFFF97316), Color(0xFFDB2777), Color(0xFFFDE047));
+  static const midnight = DotPalette(Color(0xFF6366F1), Color(0xFF1E3A8A), Color(0xFF22D3EE));
+  static const candy = DotPalette(Color(0xFFF9A8D4), Color(0xFFA78BFA), Color(0xFF67E8F9));
+  static const gold = DotPalette(Color(0xFFFBBF24), Color(0xFFB45309), Color(0xFFFDE68A));
 
-  static const byName = {'aurora': aurora, 'ember': ember, 'lagoon': lagoon, 'orchid': orchid, 'graphite': graphite};
+  static const byName = {
+    'aurora': aurora, 'ember': ember, 'lagoon': lagoon, 'orchid': orchid, 'graphite': graphite,
+    'mint': mint, 'sunset': sunset, 'midnight': midnight, 'candy': candy, 'gold': gold,
+  };
   static DotPalette of(String? name) => byName[name] ?? aurora;
 }
 
@@ -48,6 +59,8 @@ class DotFace extends StatefulWidget {
     this.followPointer = true,
     this.semanticLabel,
     this.style = AvatarStyle.sphere,
+    this.animate = true,
+    this.pose = 0,
   });
 
   final double size;
@@ -57,20 +70,31 @@ class DotFace extends StatefulWidget {
   final bool followPointer;
   final String? semanticLabel;
 
+  /// False renders one still frame (no ticker): used for small avatars and lists, where
+  /// dozens of live faces would otherwise redraw every frame.
+  final bool animate;
+
+  /// Head pose for still frames (seconds into the idle drift), so still avatars vary.
+  final double pose;
+
   @override
   State<DotFace> createState() => _DotFaceState();
 }
 
 class _MoodBlend {
-  double thinking = 0, speaking = 0, happy = 0, error = 0, listening = 0;
+  double thinking = 0, speaking = 0, happy = 0, error = 0, listening = 0, squish = 0;
   Offset look = Offset.zero;
   Offset lookTarget = Offset.zero;
+
+  /// True while a finger is held on the face: it smiles, squishes and watches the finger.
+  bool held = false;
 
   void step(FaceMood mood, double dt) {
     double toward(double v, bool on) => v + ((on ? 1.0 : 0.0) - v) * math.min(1, dt * 6);
     thinking = toward(thinking, mood == FaceMood.thinking);
     speaking = toward(speaking, mood == FaceMood.speaking);
-    happy = toward(happy, mood == FaceMood.happy);
+    happy = toward(happy, mood == FaceMood.happy || held);
+    squish = squish + ((held ? 1.0 : 0.0) - squish) * math.min(1, dt * 10);
     error = toward(error, mood == FaceMood.error);
     listening = toward(listening, mood == FaceMood.listening);
     look = Offset.lerp(look, lookTarget, math.min(1, dt * 4))!;
@@ -99,11 +123,11 @@ class _DotFaceState extends State<DotFace> with SingleTickerProviderStateMixin {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    _reduceMotion = (MediaQuery.maybeDisableAnimationsOf(context) ?? false) || !widget.animate;
     if (_reduceMotion) {
       if (_ticker.isActive) _ticker.stop();
       _blend.step(widget.mood, 1);
-      _time.value = _time.value + 0.0001;
+      _time.value = widget.pose + 0.0001;
     } else if (!_ticker.isActive) {
       _ticker.start();
     }
@@ -112,6 +136,11 @@ class _DotFaceState extends State<DotFace> with SingleTickerProviderStateMixin {
   @override
   void didUpdateWidget(DotFace old) {
     super.didUpdateWidget(old);
+    if (old.animate != widget.animate) {
+      _reduceMotion = (MediaQuery.maybeDisableAnimationsOf(context) ?? false) || !widget.animate;
+      if (_reduceMotion && _ticker.isActive) _ticker.stop();
+      if (!_reduceMotion && !_ticker.isActive) _ticker.start();
+    }
     if (_reduceMotion) {
       _blend.step(widget.mood, 1);
       _time.value = _time.value + 0.0001;
@@ -133,6 +162,16 @@ class _DotFaceState extends State<DotFace> with SingleTickerProviderStateMixin {
     );
   }
 
+  void _down(PointerDownEvent e) {
+    _blend.held = true;
+    _hover(e);
+  }
+
+  void _up(PointerEvent _) {
+    _blend.held = false;
+    _blend.lookTarget = Offset.zero;
+  }
+
   @override
   Widget build(BuildContext context) {
     final painter = CustomPaint(
@@ -149,11 +188,16 @@ class _DotFaceState extends State<DotFace> with SingleTickerProviderStateMixin {
       label: widget.semanticLabel ?? 'Rabbit AI assistant, ${widget.mood.name}',
       image: true,
       child: RepaintBoundary(
-        child: widget.followPointer
-            ? MouseRegion(
-                onHover: _hover,
-                onExit: (_) => _blend.lookTarget = Offset.zero,
-                child: painter,
+        child: widget.followPointer && !_reduceMotion
+            // Mouse: the eyes follow the cursor. Touch: hold to make it smile and squish;
+            // drag and it keeps watching your finger.
+            ? Listener(
+                onPointerHover: _hover,
+                onPointerDown: _down,
+                onPointerMove: _hover,
+                onPointerUp: _up,
+                onPointerCancel: _up,
+                child: MouseRegion(onExit: (_) => _blend.lookTarget = Offset.zero, child: painter),
               )
             : painter,
       ),
@@ -187,6 +231,26 @@ class DotFacePainter extends CustomPainter {
   static final List<_V> _sphere = _fibonacciSphere(340);
   static final List<_V> _small = _fibonacciSphere(230);
   static final List<_V> _cube = _cubeSurface(7, 0.8);
+  static final List<_V> _ear = _fibonacciSphere(70).map((p) => _V(p.x * 0.19, 0.5 + p.y * 0.5, p.z * 0.12)).toList();
+  static final List<_V> _capsule = _capsuleSurface();
+  static final List<_V> _crystal = _fibonacciSphere(300).map((p) {
+        final k = 1.1 / (p.x.abs() + p.y.abs() / 1.15 + p.z.abs());
+        return _V(p.x * k, p.y * k, p.z * k);
+      }).toList();
+
+  /// Pill: two hemispherical caps joined by a cylinder (radius 0.62, half-length 0.38).
+  static List<_V> _capsuleSurface() {
+    const r = 0.62, h = 0.38;
+    final out = <_V>[for (final p in _fibonacciSphere(220)) _V(p.x * r, p.y * r + (p.y >= 0 ? h : -h), p.z * r)];
+    for (var i = 0; i <= 8; i++) {
+      final y = -h + 2 * h * i / 8;
+      for (var k = 0; k < 24; k++) {
+        final a = (k + (i.isOdd ? 0.5 : 0)) / 24 * math.pi * 2;
+        out.add(_V(math.cos(a) * r, y, math.sin(a) * r));
+      }
+    }
+    return out;
+  }
 
   static List<_V> _cubeSurface(int n, double h) {
     final out = <_V>[];
@@ -214,6 +278,12 @@ class DotFacePainter extends CustomPainter {
   /// Where a face-space point (eye or mouth dot) sits on this shape's front surface.
   _V _feature(double x, double y) => switch (style) {
         AvatarStyle.cube => _V(x * 0.95, y * 0.95, 0.84),
+        AvatarStyle.bunny => () {
+            final v = _onFace(x, y);
+            return _V(v.x * 0.8, v.y * 0.8, v.z * 0.8);
+          }(),
+        AvatarStyle.capsule => _V(x * 0.95, y, math.sqrt(math.max(0, 0.3844 - x * x * 0.9)) * 1.06),
+        AvatarStyle.crystal => _V(x, y, 1.1 - x.abs() - y.abs() / 1.15 + 0.05),
         AvatarStyle.saturn => () {
             final v = _onFace(x * 1.05, y * 1.05);
             return _V(v.x * 0.74, v.y * 0.74, v.z * 0.74);
@@ -252,13 +322,15 @@ class DotFacePainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final t = time.value;
     final b = _b;
+    // The bunny is taller (head + ears), so it is drawn a bit smaller and shifted down.
+    final radius = size.shortestSide * (style == AvatarStyle.bunny ? 0.31 : 0.34);
+    final yOff = style == AvatarStyle.bunny ? -0.44 : 0.0;
     final center = size.center(Offset.zero);
-    final radius = size.shortestSide * 0.34;
     const camera = 3.4;
 
     Offset project(_V p) {
       final s = camera / (camera - p.z);
-      return center + Offset(p.x * radius * s, -p.y * radius * s);
+      return center + Offset(p.x * radius * s, -(p.y + yOff) * radius * s);
     }
 
     // Soft halo, stronger while thinking.
@@ -278,13 +350,19 @@ class DotFacePainter extends CustomPainter {
     final yaw = idleYaw * (1 - b.thinking) + (0.38 + math.sin(t * 0.8) * 0.08) * b.thinking;
     final pitch = idlePitch * (1 - b.thinking) - 0.22 * b.thinking + 0.06 * b.listening;
     final spin = t * 1.4 * b.thinking;
-    final breathe = 1 + math.sin(t * 1.7) * 0.014 + b.speaking * math.sin(t * 8) * 0.008;
+    final breathe = (1 + math.sin(t * 1.7) * 0.014 + b.speaking * math.sin(t * 8) * 0.008) * (1 - 0.06 * b.squish);
 
     final dots = <_Dot>[];
 
     // Shell.
-    final shell = switch (style) { AvatarStyle.cube => _cube, AvatarStyle.saturn => _small, _ => _sphere };
-    final shellScale = style == AvatarStyle.saturn ? 0.72 : 1.0;
+    final shell = switch (style) {
+      AvatarStyle.cube => _cube,
+      AvatarStyle.saturn => _small,
+      AvatarStyle.capsule => _capsule,
+      AvatarStyle.crystal => _crystal,
+      _ => _sphere,
+    };
+    final shellScale = switch (style) { AvatarStyle.saturn => 0.72, AvatarStyle.bunny => 0.8, _ => 1.0 };
     for (final p in shell) {
       var r = breathe * shellScale;
       if (style == AvatarStyle.blob) {
@@ -298,6 +376,22 @@ class DotFacePainter extends CustomPainter {
       final hue = Color.lerp(palette.a, palette.b, (q.x + 1) / 2)!;
       final col = Color.lerp(hue, palette.c, ((q.y + 1) / 2) * 0.55)!;
       dots.add(_Dot(project(q), q.z, size.shortestSide * (0.006 + 0.008 * depth), col.withValues(alpha: 0.18 + 0.5 * depth)));
+    }
+
+    // Bunny ears: two soft ellipsoids on pivots above the head that wiggle and perk up.
+    if (style == AvatarStyle.bunny) {
+      for (final side in const [-1.0, 1.0]) {
+        final roll = side * (0.3 + 0.07 * math.sin(t * 2.1 + side) - 0.12 * b.happy - 0.08 * b.listening) + 0.25 * b.thinking;
+        final cr = math.cos(roll), sr = math.sin(roll);
+        for (final e in _ear) {
+          final ex = e.x * cr - e.y * sr, ey = e.x * sr + e.y * cr;
+          final q = _rot(_V((side * 0.3 + ex) * breathe, (0.68 + ey) * breathe, e.z - 0.04), yaw + spin, pitch);
+          final depth = (q.z + 1) / 2;
+          final inner = e.z > 0.03 && e.x.abs() < 0.09 && e.y > 0.12 && e.y < 0.85;
+          final col = inner ? palette.c : Color.lerp(palette.a, palette.b, (q.x + 1) / 2)!;
+          dots.add(_Dot(project(q), q.z, size.shortestSide * (0.006 + 0.008 * depth), col.withValues(alpha: (inner ? 0.35 : 0.18) + 0.5 * depth)));
+        }
+      }
     }
 
     // Eyes.
@@ -396,6 +490,90 @@ class DotFaceAvatar extends StatelessWidget {
   @override
   Widget build(BuildContext context) => SizedBox.square(
         dimension: size,
-        child: DotFace(size: size, mood: mood, palette: palette, followPointer: false, style: style),
+        // Only animate while there is something to show (thinking, speaking, error).
+        child: DotFace(size: size, mood: mood, palette: palette, followPointer: false, style: style, animate: mood != FaceMood.idle && mood != FaceMood.happy),
       );
+}
+
+/// A built-in 3D AI-agent avatar (shape + colour theme), stored on the profile as
+/// "agent:<style>:<palette>". Users without a photo get a random one, stable per account.
+class AgentAvatarSpec {
+  const AgentAvatarSpec(this.style, this.palette);
+  final AvatarStyle style;
+  final String palette;
+
+  String get value => 'agent:${style.name}:$palette';
+  DotPalette get colors => DotPalette.of(palette);
+
+  static AgentAvatarSpec? parse(String? v) {
+    if (v == null || !v.startsWith('agent:')) return null;
+    final parts = v.split(':');
+    if (parts.length != 3) return null;
+    return AgentAvatarSpec(AvatarStyle.of(parts[1]), DotPalette.byName.containsKey(parts[2]) ? parts[2] : 'aurora');
+  }
+
+  /// Every shape in every colour theme except graphite.
+  static final List<AgentAvatarSpec> gallery = [
+    for (final p in DotPalette.byName.keys.where((k) => k != 'graphite'))
+      for (final st in AvatarStyle.values) AgentAvatarSpec(st, p),
+  ];
+
+  /// Deterministic pick from any string (user id or email), so it never changes on its own.
+  static AgentAvatarSpec fromSeed(String seed) {
+    var h = 0;
+    for (final c in seed.codeUnits) {
+      h = (h * 31 + c) & 0x7fffffff;
+    }
+    return gallery[h % gallery.length];
+  }
+
+  static AgentAvatarSpec random([AgentAvatarSpec? notThis]) {
+    final r = math.Random();
+    AgentAvatarSpec s;
+    do {
+      s = gallery[r.nextInt(gallery.length)];
+    } while (notThis != null && s.value == notThis.value);
+    return s;
+  }
+}
+
+/// Round still render of an [AgentAvatarSpec] (no ticker, cheap enough for lists and bars).
+class AgentAvatar extends StatelessWidget {
+  const AgentAvatar({super.key, required this.spec, this.size = 36, this.animate = false});
+  final AgentAvatarSpec spec;
+  final double size;
+  final bool animate;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = spec.colors;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return Container(
+      width: size,
+      height: size,
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        gradient: RadialGradient(
+          center: const Alignment(-0.3, -0.4),
+          colors: dark
+              ? [Color.lerp(const Color(0xFF1C1C22), c.a, 0.35)!, const Color(0xFF121216)]
+              : [Color.lerp(Colors.white, c.c, 0.45)!, Color.lerp(Colors.white, c.a, 0.25)!],
+        ),
+      ),
+      child: OverflowBox(
+        maxWidth: size * 1.18,
+        maxHeight: size * 1.18,
+        child: DotFace(
+          size: size * 1.18,
+          style: spec.style,
+          palette: c,
+          followPointer: animate,
+          animate: animate,
+          pose: (spec.value.hashCode % 50) / 5,
+          mood: FaceMood.happy,
+        ),
+      ),
+    );
+  }
 }

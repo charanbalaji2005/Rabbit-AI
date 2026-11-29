@@ -47,6 +47,8 @@ class _ComposerState extends ConsumerState<Composer> {
   final List<PendingFile> _files = [];
   bool _listening = false;
   bool _focused = false;
+  late bool _hasText = _text.text.trim().isNotEmpty;
+  late bool _isEmpty = _text.text.isEmpty;
   bool? _web;
   String _beforeSpeech = '';
 
@@ -55,7 +57,16 @@ class _ComposerState extends ConsumerState<Composer> {
     super.initState();
     _text.addListener(() {
       chatDrafts[widget.draftKey] = _text.text;
-      setState(() {});
+      // Only the hint and the send button depend on the text, and only on whether it is
+      // empty: rebuild on that change, not on every keystroke.
+      final has = _text.text.trim().isNotEmpty;
+      final empty = _text.text.isEmpty;
+      if (has != _hasText || empty != _isEmpty) {
+        setState(() {
+          _hasText = has;
+          _isEmpty = empty;
+        });
+      }
     });
     _focus.addListener(() => setState(() => _focused = _focus.hasFocus));
   }
@@ -72,7 +83,7 @@ class _ComposerState extends ConsumerState<Composer> {
   }
 
   bool get _uploading => _files.any((f) => f.status == 'uploading' || f.status == 'processing');
-  bool get _canSend => !widget.streaming && !_uploading && _text.text.trim().isNotEmpty;
+  bool get _canSend => !widget.streaming && !_uploading && _hasText;
 
   void _send() {
     if (widget.target == null) {
@@ -201,7 +212,7 @@ class _ComposerState extends ConsumerState<Composer> {
               keyboardType: TextInputType.multiline,
               style: TextStyle(fontSize: 16, color: nx.ink),
               decoration: InputDecoration(
-                hint: _text.text.isEmpty
+                hint: _isEmpty
                     ? RotatingHint(
                         hints: widget.incognito
                             ? const ['Incognito: not saved, nothing learned', 'Ask anything privately']

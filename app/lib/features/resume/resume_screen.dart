@@ -13,7 +13,6 @@ import '../../widgets/dot_face.dart';
 import '../../widgets/glass.dart';
 import '../../widgets/motion.dart';
 import '../agents/agents_repository.dart';
-import '../../widgets/motion.dart';
 
 class _Grade {
   _Grade(this.id, this.fileName, this.overall, this.corrected, this.result, this.agentId, this.model, this.createdAt);
@@ -183,10 +182,12 @@ class _ResumeScreenState extends ConsumerState<ResumeScreen> {
               const SizedBox(height: 12),
               DropdownButtonFormField<String?>(
                 value: _agentId,
+                isExpanded: true,
+                borderRadius: BorderRadius.circular(18),
                 decoration: const InputDecoration(labelText: 'Grader'),
                 items: [
-                  const DropdownMenuItem(value: null, child: Text('Quick grade (free model, doesn’t learn)')),
-                  for (final a in agents) DropdownMenuItem(value: a.id, child: Text('${a.name} · learns from corrections')),
+                  const DropdownMenuItem(value: null, child: Text('Quick grade (free model, doesn’t learn)', maxLines: 1, overflow: TextOverflow.ellipsis)),
+                  for (final a in agents) DropdownMenuItem(value: a.id, child: Text('${a.name} · learns from corrections', maxLines: 1, overflow: TextOverflow.ellipsis)),
                 ],
                 onChanged: (v) => setState(() => _agentId = v),
               ),

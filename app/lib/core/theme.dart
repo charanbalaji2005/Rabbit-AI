@@ -101,6 +101,28 @@ extension NxContext on BuildContext {
   TextTheme get text => Theme.of(this).textTheme;
 }
 
+/// Every Material button's content springs: grows a little on hover, squashes on press and
+/// bounces back with a slight overshoot.
+Widget springForeground(BuildContext context, Set<WidgetState> states, Widget? child) => AnimatedScale(
+      scale: states.contains(WidgetState.disabled)
+          ? 1
+          : states.contains(WidgetState.pressed)
+              ? 0.9
+              : states.contains(WidgetState.hovered)
+                  ? 1.05
+                  : 1,
+      duration: const Duration(milliseconds: 240),
+      curve: Curves.easeOutBack,
+      child: child,
+    );
+
+WidgetStateProperty<Color?> _overlay(Color base) => WidgetStateProperty.resolveWith((s) {
+      if (s.contains(WidgetState.pressed)) return base.withValues(alpha: 0.16);
+      if (s.contains(WidgetState.hovered)) return base.withValues(alpha: 0.08);
+      if (s.contains(WidgetState.focused)) return base.withValues(alpha: 0.12);
+      return null;
+    });
+
 class NxTheme {
   static ThemeData light() => _build(Brightness.light, NxColors.light);
   static ThemeData dark() => _build(Brightness.dark, NxColors.dark);
@@ -161,7 +183,10 @@ class NxTheme {
           minimumSize: const Size(0, 48),
           shape: const StadiumBorder(),
           textStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
-        ),
+          splashFactory: InkSparkle.splashFactory,
+          animationDuration: const Duration(milliseconds: 220),
+          enabledMouseCursor: SystemMouseCursors.click,
+        ).copyWith(foregroundBuilder: springForeground, overlayColor: _overlay(Colors.white)),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
@@ -169,9 +194,29 @@ class NxTheme {
           minimumSize: const Size(0, 44),
           side: BorderSide(color: c.border),
           shape: const StadiumBorder(),
+          splashFactory: InkSparkle.splashFactory,
+          animationDuration: const Duration(milliseconds: 220),
+          enabledMouseCursor: SystemMouseCursors.click,
+        ).copyWith(
+          foregroundBuilder: springForeground,
+          overlayColor: _overlay(NxColors.purple),
+          side: WidgetStateProperty.resolveWith((s) => BorderSide(color: s.contains(WidgetState.hovered) || s.contains(WidgetState.focused) ? NxColors.purple.withValues(alpha: 0.6) : c.border, width: s.contains(WidgetState.hovered) ? 1.4 : 1)),
         ),
       ),
-      textButtonTheme: TextButtonThemeData(style: TextButton.styleFrom(foregroundColor: c.ink)),
+      textButtonTheme: TextButtonThemeData(
+        style: TextButton.styleFrom(foregroundColor: c.ink, splashFactory: InkSparkle.splashFactory, enabledMouseCursor: SystemMouseCursors.click)
+            .copyWith(foregroundBuilder: springForeground, overlayColor: _overlay(NxColors.purple)),
+      ),
+      iconButtonTheme: IconButtonThemeData(
+        style: IconButton.styleFrom(splashFactory: InkSparkle.splashFactory, enabledMouseCursor: SystemMouseCursors.click)
+            .copyWith(foregroundBuilder: springForeground, overlayColor: _overlay(NxColors.purple)),
+      ),
+      segmentedButtonTheme: SegmentedButtonThemeData(
+        style: SegmentedButton.styleFrom(splashFactory: InkSparkle.splashFactory, animationDuration: const Duration(milliseconds: 260))
+            .copyWith(foregroundBuilder: springForeground),
+      ),
+      chipTheme: ChipThemeData(shape: const StadiumBorder(), side: BorderSide(color: c.border), pressElevation: 0),
+      listTileTheme: ListTileThemeData(shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)), mouseCursor: WidgetStateMouseCursor.clickable),
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
         backgroundColor: c.inverse.withValues(alpha: 0.86),

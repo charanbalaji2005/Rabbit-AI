@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/theme.dart';
 import '../../widgets/common.dart';
+import '../../widgets/glass.dart';
 import '../../widgets/nexora_orb.dart';
 import 'auth_forms.dart';
 import '../../widgets/motion.dart';
@@ -42,25 +43,42 @@ class _PhoneHeader extends StatelessWidget {
         Row(children: [
           RabbitLogo(color: Colors.white, size: 18 * scale),
           const Spacer(),
-          Material(
-            color: Colors.white,
-            shape: const StadiumBorder(),
-            child: InkWell(
-              customBorder: const StadiumBorder(),
-              onTap: () => onMode(_other(mode)),
-              child: Padding(
-                padding: EdgeInsets.symmetric(horizontal: 14 * scale, vertical: 7 * scale),
-                child: Text(_modeLabel(_other(mode)),
-                    style: TextStyle(color: Colors.black, fontWeight: FontWeight.w600, fontSize: 13 * scale)),
+          LiquidPressable(
+            onTap: () => onMode(_other(mode)),
+            radius: 20 * scale,
+            child: Container(
+              padding: EdgeInsets.symmetric(horizontal: 14 * scale, vertical: 7 * scale),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(999),
+                boxShadow: [BoxShadow(color: NxColors.purple.withValues(alpha: 0.45), blurRadius: 16 * scale)],
+              ),
+              child: AnimatedSize(
+                duration: const Duration(milliseconds: 320),
+                curve: Curves.easeOutBack,
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 300),
+                  transitionBuilder: (c, a) => FadeTransition(opacity: a, child: ScaleTransition(scale: a, child: c)),
+                  child: Row(key: ValueKey(mode), mainAxisSize: MainAxisSize.min, children: [
+                    Text(_modeLabel(_other(mode)), style: TextStyle(color: Colors.black, fontWeight: FontWeight.w700, fontSize: 13 * scale)),
+                    SizedBox(width: 4 * scale),
+                    Icon(Icons.arrow_forward_rounded, size: 14 * scale, color: Colors.black),
+                  ]),
+                ),
               ),
             ),
           ),
         ]),
         SizedBox(height: 26 * scale),
-        Text('Brilliance.',
-            style: TextStyle(color: Colors.white, fontSize: 34 * scale, fontWeight: FontWeight.w700, letterSpacing: -1)),
+        ShimmerText('Brilliance.',
+            colors: const [Colors.white, Color(0xFFC9C3FF), Color(0xFF9FF3E8)],
+            style: TextStyle(fontSize: 34 * scale, fontWeight: FontWeight.w700, letterSpacing: -1)),
         AnimatedSwitcher(
-          duration: const Duration(milliseconds: 220),
+          duration: const Duration(milliseconds: 380),
+          switchInCurve: Curves.easeOutBack,
+          transitionBuilder: (c, a) => ClipRect(
+            child: FadeTransition(opacity: a, child: SlideTransition(position: Tween(begin: const Offset(0, 0.9), end: Offset.zero).animate(a), child: c)),
+          ),
           child: Text(_modeLabel(mode),
               key: ValueKey(mode),
               style: TextStyle(color: Colors.white.withValues(alpha: 0.85), fontSize: 22 * scale, fontWeight: FontWeight.w300)),
@@ -89,16 +107,19 @@ class _MobileAuth extends StatelessWidget {
               child: Column(children: [
                 Padding(
                   padding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
-                  child: _PhoneHeader(mode: mode, onMode: onMode),
+                  child: Reveal(child: _PhoneHeader(mode: mode, onMode: onMode)),
                 ),
-                const OrbDome(height: 150),
+                const Reveal(index: 2, offset: 30, child: OrbDome(height: 150)),
                 const SizedBox(height: 32),
               ]),
             ),
           ),
           Transform.translate(
             offset: const Offset(0, -32),
-            child: Container(
+            child: Reveal(
+              index: 3,
+              offset: 60,
+              child: Container(
               decoration: BoxDecoration(
                 color: nx.surface,
                 borderRadius: const BorderRadius.vertical(top: Radius.circular(32)),
@@ -110,8 +131,9 @@ class _MobileAuth extends StatelessWidget {
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     AuthModeToggle(mode: mode, onChanged: onMode),
                     const SizedBox(height: 24),
-                    AnimatedSwitcher(
-                      duration: const Duration(milliseconds: 220),
+                    DirectionalSwitcher(
+                      forward: !login,
+                      alignment: Alignment.topLeft,
                       child: Column(
                         key: ValueKey(mode),
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -125,11 +147,11 @@ class _MobileAuth extends StatelessWidget {
                     ),
                     const SizedBox(height: 20),
                     AnimatedSize(
-                      duration: const Duration(milliseconds: 260),
+                      duration: const Duration(milliseconds: 460),
                       curve: Curves.easeOutCubic,
                       alignment: Alignment.topCenter,
-                      child: AnimatedSwitcher(
-                        duration: const Duration(milliseconds: 200),
+                      child: DirectionalSwitcher(
+                        forward: !login,
                         child: login ? const LoginForm(key: ValueKey('l')) : const RegisterForm(key: ValueKey('r')),
                       ),
                     ),
@@ -138,6 +160,7 @@ class _MobileAuth extends StatelessWidget {
                   ]),
                 ),
               ),
+            ),
             ),
           ),
         ]),
@@ -150,10 +173,15 @@ class _LegalLinks extends StatelessWidget {
   const _LegalLinks();
   @override
   Widget build(BuildContext context) {
-    final style = TextStyle(color: context.nx.muted, fontSize: 13);
-    return Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-      TextButton(onPressed: () => context.push('/privacy'), child: Text('Privacy Policy', style: style)),
-      TextButton(onPressed: () => context.push('/terms'), child: Text('Terms of Service', style: style)),
+    final style = TextStyle(color: context.nx.muted, fontSize: 13, fontWeight: FontWeight.w600);
+    Widget link(IconData icon, String label, String route) => Row(mainAxisSize: MainAxisSize.min, children: [
+          Icon(icon, size: 15, color: context.nx.muted),
+          const SizedBox(width: 6),
+          HoverLink(label, onTap: () => context.push(route), style: style),
+        ]);
+    return Wrap(alignment: WrapAlignment.center, crossAxisAlignment: WrapCrossAlignment.center, spacing: 18, runSpacing: 4, children: [
+      link(Icons.shield_outlined, 'Privacy Policy', '/privacy'),
+      link(Icons.gavel_rounded, 'Terms of Service', '/terms'),
     ]);
   }
 }
@@ -197,13 +225,17 @@ class _DesktopAuth extends StatelessWidget {
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   InkWell(onTap: () => context.go('/welcome'), child: const RabbitLogo(size: 28)),
                   const Spacer(),
-                  const Padding(padding: EdgeInsets.only(left: 120), child: RabbitOrb(size: 190)),
+                  const Reveal(offset: 40, child: Padding(padding: EdgeInsets.only(left: 120), child: RabbitOrb(size: 190))),
                   const Spacer(),
-                  Text('Brilliance.',
-                      style: TextStyle(fontSize: (c.maxWidth * 0.062).clamp(64, 108), fontWeight: FontWeight.w700, letterSpacing: -3, height: 1)),
+                  Reveal(
+                    index: 1,
+                    offset: 30,
+                    child: ShimmerText('Brilliance.',
+                        style: TextStyle(fontSize: (c.maxWidth * 0.062).clamp(64, 108), fontWeight: FontWeight.w700, letterSpacing: -3, height: 1)),
+                  ),
                   const SizedBox(height: 14),
-                  Text('Agents that learn\nyour way.',
-                      style: TextStyle(fontSize: 38, fontWeight: FontWeight.w300, color: nx.muted, height: 1.15, letterSpacing: -1)),
+                  Reveal(index: 2, child: Text('Agents that learn\nyour way.',
+                      style: TextStyle(fontSize: 38, fontWeight: FontWeight.w300, color: nx.muted, height: 1.15, letterSpacing: -1))),
                   const SizedBox(height: 22),
                   ConstrainedBox(
                     constraints: const BoxConstraints(maxWidth: 440),
@@ -240,14 +272,25 @@ class _Phones extends StatelessWidget {
           final active = m == mode;
           return AnimatedPositioned(
             key: ValueKey(m),
-            duration: const Duration(milliseconds: 420),
-            curve: Curves.easeOutCubic,
+            duration: const Duration(milliseconds: 620),
+            curve: Curves.easeOutBack,
             left: isLogin ? 0 : w * 0.72,
             top: isLogin ? h * 0.11 : 0,
-            child: AnimatedScale(
-              duration: const Duration(milliseconds: 420),
-              curve: Curves.easeOutCubic,
-              scale: active ? 1 : 0.95,
+            child: TweenAnimationBuilder<double>(
+              tween: Tween(end: active ? 0 : 1),
+              duration: const Duration(milliseconds: 620),
+              curve: Curves.easeOutBack,
+              builder: (context, v, child) => Opacity(
+                opacity: (1 - 0.3 * v).clamp(0.0, 1.0),
+                child: Transform(
+                  alignment: Alignment.center,
+                  transform: Matrix4.identity()
+                    ..setEntry(3, 2, 0.0009)
+                    ..rotateY((isLogin ? 0.2 : -0.2) * v)
+                    ..rotateZ((isLogin ? -0.03 : 0.03) * v),
+                  child: Transform.scale(scale: 1 - 0.07 * v, child: child),
+                ),
+              ),
               child: _PhoneFrame(
                 width: w,
                 height: h,

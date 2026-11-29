@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
 
+import '../core/perf.dart';
 import '../core/theme.dart';
 
 bool _reduced(BuildContext c) => MediaQuery.maybeDisableAnimationsOf(c) ?? false;
@@ -52,7 +53,7 @@ class _RevealState extends State<Reveal> with SingleTickerProviderStateMixin {
         builder: (context, child) {
           final v = _t.value;
           if (v >= 1) return child!;
-          final blur = (1 - v) * 6;
+          final blur = lowFx ? 0.0 : (1 - v) * 6;
           return Opacity(
             opacity: v,
             child: Transform.translate(
@@ -157,10 +158,12 @@ Future<T?> showLiquidDialog<T>({required BuildContext context, required WidgetBu
       final curve = CurvedAnimation(parent: a, curve: Curves.easeOutBack, reverseCurve: Curves.easeInCubic);
       return Stack(children: [
         Positioned.fill(
-          child: BackdropFilter(
-            filter: ui.ImageFilter.blur(sigmaX: 10 * a.value, sigmaY: 10 * a.value),
-            child: ColoredBox(color: Colors.black.withValues(alpha: 0.22 * a.value)),
-          ),
+          child: lowFx
+              ? ColoredBox(color: Colors.black.withValues(alpha: 0.32 * a.value))
+              : BackdropFilter(
+                  filter: ui.ImageFilter.blur(sigmaX: 10 * a.value, sigmaY: 10 * a.value),
+                  child: ColoredBox(color: Colors.black.withValues(alpha: 0.22 * a.value)),
+                ),
         ),
         FadeTransition(opacity: a, child: ScaleTransition(scale: Tween(begin: 0.88, end: 1.0).animate(curve), child: child)),
       ]);
@@ -168,20 +171,412 @@ Future<T?> showLiquidDialog<T>({required BuildContext context, required WidgetBu
   );
 }
 
-/// Page transition: fade, slight zoom and un-blur, like iOS sheets settling.
+/// Page transition. The incoming page rises from slightly below, un-tilts in 3D perspective,
+/// zooms in and un-blurs; the outgoing page recedes (shrinks, blurs and fades) at the same time,
+/// so every navigation feels like one card settling on top of another.
 Widget liquidTransition(BuildContext context, Animation<double> a, Animation<double> secondary, Widget child) {
   if (_reduced(context)) return FadeTransition(opacity: a, child: child);
-  final t = CurvedAnimation(parent: a, curve: Curves.easeOutCubic);
+  if (lowFx) {
+    // Phones: fade + a short rise for the incoming page, a gentle fade-back for the outgoing
+    // one. Transforms and opacity only, so it holds 60/120 fps on any device.
+    final t = CurvedAnimation(parent: a, curve: Curves.easeOutCubic, reverseCurve: Curves.easeInCubic);
+    final s = CurvedAnimation(parent: secondary, curve: Curves.easeOutCubic);
+    return FadeTransition(
+      opacity: t,
+      child: SlideTransition(
+        position: Tween(begin: const Offset(0, 0.025), end: Offset.zero).animate(t),
+        child: FadeTransition(
+          opacity: Tween(begin: 1.0, end: 0.0).animate(s),
+          child: ScaleTransition(scale: Tween(begin: 1.0, end: 0.985).animate(s), child: RepaintBoundary(child: child)),
+        ),
+      ),
+    );
+  }
+  final t = CurvedAnimation(parent: a, curve: Curves.easeOutQuart, reverseCurve: Curves.easeInCubic);
+  final s = CurvedAnimation(parent: secondary, curve: Curves.easeOutCubic, reverseCurve: Curves.easeInCubic);
   return AnimatedBuilder(
-    animation: t,
+    animation: Listenable.merge([t, s]),
     builder: (context, c) {
-      final blur = (1 - t.value) * 8;
-      Widget w = Transform.scale(scale: 0.965 + 0.035 * t.value, child: c);
+      final v = t.value;
+      final out = s.value;
+      final blur = (1 - v) * 10 + out * 4;
+      Widget w = Transform.scale(scale: 0.94 + 0.06 * v - 0.06 * out, child: c);
+      w = Transform(
+        alignment: Alignment.bottomCenter,
+        transform: Matrix4.identity()
+          ..setEntry(3, 2, 0.0009)
+          ..rotateX(0.10 * (1 - v)),
+        child: w,
+      );
+      w = Transform.translate(offset: Offset(0, 40 * (1 - v) - 18 * out), child: w);
       if (blur > 0.4) w = ImageFiltered(imageFilter: ui.ImageFilter.blur(sigmaX: blur, sigmaY: blur), child: w);
-      return Opacity(opacity: t.value, child: w);
+      return Opacity(opacity: (v * (1 - out)).clamp(0.0, 1.0), child: w);
     },
     child: child,
   );
+}
+
+/// Like [Reveal], but waits until the widget scrolls into view, then plays a fade + rise +
+/// un-blur + 3D un-tilt. Works inside any scrollable; plays once.
+class InViewReveal extends StatefulWidget {
+  const InViewReveal({super.key, required this.child, this.offset = 34, this.delay = Duration.zero});
+  final Widget child;
+  final double offset;
+  final Duration delay;
+  @override
+  State<InViewReveal> createState() => _InViewRevealState();
+}
+
+class _InViewRevealState extends State<InViewReveal> with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 760));
+  late final Animation<double> _t = CurvedAnimation(parent: _c, curve: Curves.easeOutCubic);
+  ScrollPosition? _pos;
+  bool _fired = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_reduced(context)) {
+      _c.value = 1;
+      return;
+    }
+    _pos?.removeListener(_check);
+    _pos = Scrollable.maybeOf(context)?.position;
+    _pos?.addListener(_check);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _check());
+  }
+
+  void _check() {
+    if (_fired || !mounted) return;
+    final box = context.findRenderObject() as RenderBox?;
+    if (box == null || !box.attached || !box.hasSize) return;
+    final top = box.localToGlobal(Offset.zero).dy;
+    if (top < MediaQuery.sizeOf(context).height * 0.94) {
+      _fired = true;
+      _pos?.removeListener(_check);
+      Future.delayed(widget.delay, () {
+        if (mounted) _c.forward();
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _pos?.removeListener(_check);
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+        animation: _t,
+        builder: (context, child) {
+          final v = _t.value;
+          if (v >= 1) return child!;
+          final blur = lowFx ? 0.0 : (1 - v) * 7;
+          return Opacity(
+            opacity: v,
+            child: Transform.translate(
+              offset: Offset(0, widget.offset * (1 - v)),
+              child: Transform(
+                alignment: Alignment.topCenter,
+                transform: Matrix4.identity()
+                  ..setEntry(3, 2, 0.0012)
+                  ..rotateX(0.22 * (1 - v)),
+                child: blur > 0.3 ? ImageFiltered(imageFilter: ui.ImageFilter.blur(sigmaX: blur, sigmaY: blur), child: child) : child,
+              ),
+            ),
+          );
+        },
+        child: widget.child,
+      );
+}
+
+/// AnimatedSwitcher that knows direction: with [forward] the new child slides in from the
+/// right while the old one leaves to the left (and the reverse when going back). Both
+/// fade, scale and blur, so swapping login ⇄ register or two documents feels physical.
+class DirectionalSwitcher extends StatelessWidget {
+  const DirectionalSwitcher({super.key, required this.forward, required this.child, this.duration = const Duration(milliseconds: 460), this.alignment = Alignment.topCenter});
+  final bool forward;
+  final Widget child;
+  final Duration duration;
+  final Alignment alignment;
+
+  @override
+  Widget build(BuildContext context) {
+    if (_reduced(context)) return AnimatedSwitcher(duration: const Duration(milliseconds: 150), child: child);
+    return AnimatedSwitcher(
+      duration: duration,
+      switchInCurve: Curves.easeOutCubic,
+      switchOutCurve: Curves.easeInCubic,
+      layoutBuilder: (current, previous) => Stack(alignment: alignment, children: [...previous, if (current != null) current]),
+      transitionBuilder: (c, a) {
+        final incoming = c.key == child.key;
+        final dir = (forward ? 1.0 : -1.0) * (incoming ? 1 : -1);
+        return AnimatedBuilder(
+          animation: a,
+          child: c,
+          builder: (context, w) {
+            final v = a.value;
+            final blur = lowFx ? 0.0 : (1 - v) * 6;
+            return Opacity(
+              opacity: v.clamp(0.0, 1.0),
+              child: FractionalTranslation(
+                translation: Offset(dir * 0.22 * (1 - v), 0),
+                child: Transform(
+                  alignment: Alignment.center,
+                  transform: Matrix4.identity()
+                    ..setEntry(3, 2, 0.001)
+                    ..rotateY(-dir * 0.35 * (1 - v)),
+                  child: Transform.scale(
+                    scale: 0.92 + 0.08 * v,
+                    child: blur > 0.3 ? ImageFiltered(imageFilter: ui.ImageFilter.blur(sigmaX: blur, sigmaY: blur), child: w) : w,
+                  ),
+                ),
+              ),
+            );
+          },
+        );
+      },
+      child: child,
+    );
+  }
+}
+
+/// Text filled with the brand gradient that slowly flows through it.
+class ShimmerText extends StatefulWidget {
+  const ShimmerText(this.text, {super.key, required this.style, this.textAlign, this.colors = const [NxColors.indigo, NxColors.purple, NxColors.teal]});
+  final String text;
+  final TextStyle style;
+  final TextAlign? textAlign;
+  final List<Color> colors;
+  @override
+  State<ShimmerText> createState() => _ShimmerTextState();
+}
+
+class _ShimmerTextState extends State<ShimmerText> with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(seconds: 5));
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_reduced(context)) {
+      _c.stop();
+    } else if (!_c.isAnimating) {
+      _c.repeat();
+    }
+  }
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+        animation: _c,
+        builder: (context, child) => ShaderMask(
+          blendMode: BlendMode.srcIn,
+          shaderCallback: (r) => LinearGradient(
+            colors: widget.colors,
+            begin: Alignment(-1 - 4 * _c.value, 0),
+            end: Alignment(1 - 4 * _c.value, 0),
+            tileMode: TileMode.mirror,
+          ).createShader(r),
+          child: child,
+        ),
+        child: Text(widget.text, style: widget.style, textAlign: widget.textAlign),
+      );
+}
+
+/// Segmented control whose selection is a pill that springs between options (with a slight
+/// overshoot), while the labels cross-fade colour. Used for Login ⇄ Register and Privacy ⇄ Terms.
+class SlidingSegments<T> extends StatelessWidget {
+  const SlidingSegments({super.key, required this.values, required this.labels, required this.selected, required this.onChanged, this.icons, this.accent = false, this.height = 44});
+  final List<T> values;
+  final List<String> labels;
+  final List<IconData>? icons;
+  final T selected;
+  final ValueChanged<T> onChanged;
+
+  /// Brand-gradient pill instead of the ink pill.
+  final bool accent;
+  final double height;
+
+  @override
+  Widget build(BuildContext context) {
+    final nx = context.nx;
+    final index = values.indexOf(selected);
+    final n = values.length;
+    final reduced = _reduced(context);
+    return Container(
+      height: height + 8,
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: nx.raised.withValues(alpha: 0.85),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: nx.border.withValues(alpha: 0.6)),
+      ),
+      child: Stack(children: [
+        AnimatedAlign(
+          duration: reduced ? Duration.zero : const Duration(milliseconds: 520),
+          curve: Curves.easeOutBack,
+          alignment: Alignment(n == 1 ? 0 : -1 + 2 * index / (n - 1), 0),
+          child: FractionallySizedBox(
+            widthFactor: 1 / n,
+            heightFactor: 1,
+            child: Container(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(999),
+                color: accent ? null : nx.inverse,
+                gradient: accent ? const LinearGradient(colors: [NxColors.indigo, NxColors.purple, NxColors.teal]) : null,
+                boxShadow: [BoxShadow(color: (accent ? NxColors.purple : Colors.black).withValues(alpha: accent ? 0.35 : 0.18), blurRadius: 14, offset: const Offset(0, 5))],
+              ),
+            ),
+          ),
+        ),
+        Row(children: [
+          for (var i = 0; i < n; i++)
+            Expanded(
+              child: Semantics(
+                button: true,
+                selected: i == index,
+                label: labels[i],
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () {
+                    if (i == index) return;
+                    HapticFeedback.selectionClick();
+                    onChanged(values[i]);
+                  },
+                  child: Center(
+                    child: TweenAnimationBuilder<double>(
+                      tween: Tween(end: i == index ? 1 : 0),
+                      duration: const Duration(milliseconds: 320),
+                      curve: Curves.easeOutCubic,
+                      builder: (context, v, _) {
+                        final color = Color.lerp(nx.muted, accent ? Colors.white : nx.onInverse, v)!;
+                        return Transform.scale(
+                          scale: 0.96 + 0.04 * v,
+                          child: Row(mainAxisSize: MainAxisSize.min, children: [
+                            if (icons != null) ...[Icon(icons![i], size: 17, color: color), const SizedBox(width: 6)],
+                            Text(labels[i], style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14.5, color: color)),
+                          ]),
+                        );
+                      },
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ]),
+      ]),
+    );
+  }
+}
+
+/// Text link with an underline that draws in from the left on hover/press, a colour shift
+/// to the brand gradient and a springy press.
+class HoverLink extends StatefulWidget {
+  const HoverLink(this.text, {super.key, required this.onTap, this.style, this.underline = false});
+  final String text;
+  final VoidCallback onTap;
+  final TextStyle? style;
+
+  /// Keep a faint underline at rest (for inline legal links).
+  final bool underline;
+  @override
+  State<HoverLink> createState() => _HoverLinkState();
+}
+
+class _HoverLinkState extends State<HoverLink> {
+  bool _hover = false;
+  bool _down = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final nx = context.nx;
+    // Merge with the inherited style: AnimatedDefaultTextStyle replaces it rather than merging.
+    final base = DefaultTextStyle.of(context).style.merge(widget.style).copyWith(color: widget.style?.color ?? nx.ink);
+    final on = _hover || _down;
+    return Semantics(
+      link: true,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) => setState(() => _hover = true),
+        onExit: (_) => setState(() => _hover = false),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTapDown: (_) => setState(() => _down = true),
+          onTapCancel: () => setState(() => _down = false),
+          onTap: () {
+            setState(() => _down = false);
+            HapticFeedback.selectionClick();
+            widget.onTap();
+          },
+          child: AnimatedScale(
+            scale: _down ? 0.94 : 1,
+            duration: const Duration(milliseconds: 180),
+            curve: Curves.easeOutBack,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
+              child: Stack(clipBehavior: Clip.none, children: [
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 3),
+                  child: AnimatedDefaultTextStyle(
+                    duration: const Duration(milliseconds: 220),
+                    style: base.copyWith(color: on ? NxColors.purple : base.color),
+                    child: Text(widget.text),
+                  ),
+                ),
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: AnimatedFractionallySizedBox(
+                      duration: const Duration(milliseconds: 320),
+                      curve: Curves.easeOutCubic,
+                      widthFactor: on ? 1 : (widget.underline ? 1 : 0),
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 220),
+                        height: on ? 1.8 : 1,
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(2),
+                          color: on ? null : (base.color ?? nx.ink).withValues(alpha: 0.45),
+                          gradient: on ? const LinearGradient(colors: [NxColors.indigo, NxColors.purple, NxColors.teal]) : null,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ]),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Shakes its child horizontally (like a "no") whenever [trigger] changes to a new non-null value.
+class Shake extends StatelessWidget {
+  const Shake({super.key, required this.trigger, required this.child});
+  final Object? trigger;
+  final Widget child;
+  @override
+  Widget build(BuildContext context) {
+    if (trigger == null || _reduced(context)) return child;
+    return TweenAnimationBuilder<double>(
+      key: ValueKey(trigger),
+      tween: Tween(begin: 0, end: 1),
+      duration: const Duration(milliseconds: 520),
+      builder: (context, v, c) => Transform.translate(offset: Offset(math.sin(v * math.pi * 6) * 9 * (1 - v), 0), child: c),
+      child: child,
+    );
+  }
 }
 
 /// iOS 26-style switch: glass track, thumb that stretches into a lens while pressed.
@@ -292,6 +687,7 @@ class _RotatingHintState extends State<RotatingHint> {
   @override
   Widget build(BuildContext context) => AnimatedSwitcher(
         duration: const Duration(milliseconds: 450),
+        layoutBuilder: (current, previous) => Stack(alignment: Alignment.centerLeft, children: [...previous, if (current != null) current]),
         transitionBuilder: (child, a) => FadeTransition(
           opacity: a,
           child: SlideTransition(position: Tween(begin: const Offset(0, 0.5), end: Offset.zero).animate(a), child: child),
@@ -320,7 +716,8 @@ class CinematicStage extends StatefulWidget {
 }
 
 class _CinematicStageState extends State<CinematicStage> with SingleTickerProviderStateMixin {
-  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 1850));
+  // Shorter on phones: the same beats, less time spent drawing full-screen effects.
+  late final AnimationController _c = AnimationController(vsync: this, duration: Duration(milliseconds: lowFx ? 1300 : 1850));
   bool _haptic = false;
 
   @override
@@ -339,7 +736,11 @@ class _CinematicStageState extends State<CinematicStage> with SingleTickerProvid
     super.didUpdateWidget(old);
     if (widget.trigger > old.trigger && !_reduced(context)) {
       _haptic = false;
-      _c.forward(from: 0);
+      // Start on the next frame, not the same frame that swaps the welcome screen for the
+      // conversation (that frame is already the busiest one).
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _c.forward(from: 0);
+      });
     }
   }
 
@@ -368,7 +769,7 @@ class _CinematicStageState extends State<CinematicStage> with SingleTickerProvid
             content = Transform.scale(
               scale: 1 - 0.022 * dip,
               origin: origin - size.center(Offset.zero),
-              child: dip > 0.05 ? ImageFiltered(imageFilter: ui.ImageFilter.blur(sigmaX: 2.6 * dip, sigmaY: 2.6 * dip), child: content) : content,
+              child: dip > 0.05 && !lowFx ? ImageFiltered(imageFilter: ui.ImageFilter.blur(sigmaX: 2.6 * dip, sigmaY: 2.6 * dip), child: content) : content,
             );
           }
           return Stack(children: [
@@ -440,6 +841,21 @@ class _StagePainter extends CustomPainter {
       if (p <= 0 || p >= 1) continue;
       final r = maxR * _expoOut(p) * (1 - i * 0.12);
       final a = (1 - p) * (1 - i * 0.25);
+      if (lowFx) {
+        final w = (30 - i * 8) * (1 - p) + 12;
+        final outer = r + w;
+        if (r > w) {
+          final c = _brand[i % 3].withValues(alpha: 0.75 * a * k);
+          canvas.drawCircle(origin, outer, Paint()
+            ..shader = RadialGradient(colors: [c.withValues(alpha: 0), c.withValues(alpha: 0), c, c.withValues(alpha: 0)], stops: [0, (r - w) / outer, r / outer, 1])
+                .createShader(Rect.fromCircle(center: origin, radius: outer)));
+        }
+        canvas.drawCircle(origin, r, Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.2
+          ..color = Colors.white.withValues(alpha: (dark ? 0.3 : 0.7) * a));
+        continue;
+      }
       canvas.drawCircle(
         origin,
         r,
@@ -460,7 +876,7 @@ class _StagePainter extends CustomPainter {
     // 3. Flow: aurora ribbons + turning light rays.
     final p3 = _seg(t, 0.25, 1);
     final ribbonA = math.sin(p3 * math.pi);
-    if (ribbonA > 0) {
+    if (ribbonA > 0 && !lowFx) {
       for (var i = 0; i < 3; i++) {
         final path = Path();
         final baseY = origin.dy + (i - 1) * size.height * 0.11 + (1 - p3) * 40;
@@ -646,7 +1062,7 @@ class _GlowBorderState extends State<GlowBorder> with SingleTickerProviderStateM
           foregroundPainter: _GlowPainter(widget.active ? 1 : 0, _c.value, widget.radius),
           child: child,
         ),
-        child: widget.child,
+        child: RepaintBoundary(child: widget.child),
       );
 }
 

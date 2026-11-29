@@ -71,7 +71,7 @@ class _AgentCard extends StatelessWidget {
       onTap: () => context.go('/agents/${agent.id}'),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
-          Hero(tag: 'agent-${agent.id}', child: DotFace(size: 64, palette: DotPalette.of(agent.color), style: AvatarStyle.of(agent.avatarStyle), followPointer: false)),
+          Hero(tag: 'agent-${agent.id}', child: DotFace(size: 64, palette: DotPalette.of(agent.color), style: AvatarStyle.of(agent.avatarStyle), followPointer: false, animate: false, pose: (agent.id.hashCode % 40) / 4)),
           const SizedBox(width: 10),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

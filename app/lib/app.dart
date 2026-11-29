@@ -19,6 +19,8 @@ class RabbitApp extends ConsumerWidget {
         themeAnimationDuration: const Duration(milliseconds: 520),
         themeAnimationCurve: Curves.easeInOutCubic,
         routerConfig: ref.watch(routerProvider),
+        // Springy overscroll everywhere (lists, pages, sheets), like iOS.
+        scrollBehavior: const MaterialScrollBehavior().copyWith(physics: const BouncingScrollPhysics(decelerationRate: ScrollDecelerationRate.fast)),
         builder: (context, child) => AmbientBackground(child: child ?? const SizedBox.shrink()),
       );
 }

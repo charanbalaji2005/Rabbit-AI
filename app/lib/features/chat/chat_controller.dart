@@ -32,7 +32,9 @@ class ChatTarget {
         label: j['label'] as String,
       );
 
-  static const _prefKey = 'last_chat_target';
+  // v2: earlier builds saved automatic picks too, which pinned users to whatever model
+  // happened to be first. Only explicit choices are saved now, so the old value is ignored.
+  static const _prefKey = 'last_chat_target_v2';
   static Future<ChatTarget?> loadLast() async {
     final raw = (await SharedPreferences.getInstance()).getString(_prefKey);
     if (raw == null) return null;
@@ -241,9 +243,11 @@ class ChatController extends ChangeNotifier {
     _notify();
   }
 
-  void setTarget(ChatTarget t) {
+  /// [remember]: save as the default for new chats. False for automatic picks, so the
+  /// app keeps defaulting to Groq until the user chooses something else.
+  void setTarget(ChatTarget t, {bool remember = true}) {
     target = t;
-    t.saveAsLast();
+    if (remember) t.saveAsLast();
     _notify();
   }
 

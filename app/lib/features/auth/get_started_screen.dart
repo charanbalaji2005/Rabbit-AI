@@ -6,14 +6,17 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/theme.dart';
+import '../../widgets/bunny_mascot.dart';
 import '../../widgets/common.dart';
 import '../../widgets/glass.dart';
 import '../../widgets/motion.dart';
 import '../profile/profile_repository.dart';
 
 class _Page {
-  const _Page({required this.kicker, required this.line1, required this.line2a, required this.line2b, required this.body, required this.rows, required this.features, required this.halo});
+  const _Page({required this.kicker, required this.line1, required this.line2a, required this.line2b, required this.body, required this.rows, required this.features, required this.halo, required this.pose, required this.bubble});
   final String kicker, line1, line2a, line2b, body;
+  final BunnyPose pose;
+  final String bubble;
   final List<List<(String, bool)>> rows;
   final List<(IconData?, String, String)> features;
   final List<Color> halo;
@@ -35,6 +38,8 @@ const _pages = [
       (Icons.auto_awesome_outlined, 'Your own keys', 'OpenAI, Anthropic, Gemini, Groq, DeepSeek and more, encrypted.'),
     ],
     halo: [NxColors.purple, NxColors.teal],
+    pose: BunnyPose.juggle,
+    bubble: 'Juggling models? Easy.',
   ),
   _Page(
     kicker: 'SELF-LEARNING AGENTS',
@@ -51,6 +56,8 @@ const _pages = [
       (Icons.auto_awesome_outlined, 'Real self-improvement', 'Keeps a new version only if it scores higher.'),
     ],
     halo: [NxColors.indigo, NxColors.purple],
+    pose: BunnyPose.idea,
+    bubble: 'I learn your way.',
   ),
   _Page(
     kicker: 'PRIVATE BY DESIGN',
@@ -67,6 +74,8 @@ const _pages = [
       (Icons.auto_awesome_outlined, 'Ready-to-send output', 'Email drafts open pre-filled. You press send.'),
     ],
     halo: [NxColors.teal, NxColors.indigo],
+    pose: BunnyPose.lock,
+    bubble: 'Your secrets? Locked.',
   ),
 ];
 
@@ -118,7 +127,7 @@ class _GetStartedScreenState extends ConsumerState<GetStartedScreen> {
                     padding: const EdgeInsets.fromLTRB(22, 12, 18, 0),
                     child: Reveal(
                       child: Row(children: [
-                        const RabbitLogo(size: 20),
+                        const Flexible(child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: RabbitLogo(size: 20))),
                         const Spacer(),
                         ThemeToggle(size: 42, mode: ref.watch(themeModeProvider), onChanged: (m) => ref.read(themeModeProvider.notifier).set(m)),
                         const SizedBox(width: 10),
@@ -127,33 +136,78 @@ class _GetStartedScreenState extends ConsumerState<GetStartedScreen> {
                     ),
                   ),
                   Expanded(
-                    child: PageView.builder(
-                      controller: _pager,
-                      itemCount: _pages.length,
-                      onPageChanged: (i) {
-                        HapticFeedback.selectionClick();
-                        setState(() => _index = i);
-                      },
-                      itemBuilder: (context, i) => _PageBody(page: _pages[i], active: i == _index),
+                    // Content fades out at the edges instead of being cut off by the dock.
+                    child: ShaderMask(
+                      blendMode: BlendMode.dstIn,
+                      shaderCallback: (r) => const LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [Colors.transparent, Colors.black, Colors.black, Colors.transparent],
+                        stops: [0, 0.03, 0.95, 1],
+                      ).createShader(r),
+                      child: PageView.builder(
+                        controller: _pager,
+                        itemCount: _pages.length,
+                        onPageChanged: (i) {
+                          HapticFeedback.selectionClick();
+                          setState(() => _index = i);
+                        },
+                        // 3D parallax: pages rotate away like a cube face while fading.
+                        itemBuilder: (context, i) => ValueListenableBuilder<double>(
+                          valueListenable: _page,
+                          builder: (context, p, child) {
+                            final d = (i - p).clamp(-1.0, 1.0);
+                            return Opacity(
+                              opacity: (1 - d.abs() * 0.75).clamp(0.0, 1.0),
+                              child: Transform(
+                                alignment: d > 0 ? Alignment.centerLeft : Alignment.centerRight,
+                                transform: Matrix4.identity()
+                                  ..setEntry(3, 2, 0.0011)
+                                  ..rotateY(-d * 0.42),
+                                child: _PageBody(page: _pages[i], active: i == _index, shift: d),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
                     ),
                   ),
+                  // Bottom dock: progress + skip, a full-width call to action, and a hint line.
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(26, 4, 22, 20),
-                    child: Row(children: [
-                      _Dots(count: _pages.length, page: _page, onTap: _go),
-                      const Spacer(),
-                      DepthButton(
-                        onPressed: _next,
-                        height: 54,
-                        padding: const EdgeInsets.symmetric(horizontal: 26),
+                    padding: const EdgeInsets.fromLTRB(22, 4, 22, 14),
+                    child: Column(mainAxisSize: MainAxisSize.min, children: [
+                      Row(children: [
+                        _Dots(count: _pages.length, page: _page, onTap: _go),
+                        const Spacer(),
+                        AnimatedSwitcher(
+                          duration: const Duration(milliseconds: 300),
+                          transitionBuilder: (c, a) => FadeTransition(opacity: a, child: SlideTransition(position: Tween(begin: const Offset(0.4, 0), end: Offset.zero).animate(a), child: c)),
+                          child: _last
+                              ? Text('${_pages.length} of ${_pages.length}', key: const ValueKey('n'), style: TextStyle(color: context.nx.muted, fontSize: 13.5, fontWeight: FontWeight.w600))
+                              : HoverLink('Skip', key: const ValueKey('skip'), onTap: () => _go(_pages.length - 1), style: TextStyle(color: context.nx.muted, fontSize: 14.5, fontWeight: FontWeight.w600)),
+                        ),
+                      ]),
+                      const SizedBox(height: 14),
+                      GlowCta(onPressed: _next, label: _last ? 'Get started' : 'Continue', height: 58),
+                      const SizedBox(height: 8),
+                      SizedBox(
+                        height: 30,
                         child: AnimatedSwitcher(
-                          duration: const Duration(milliseconds: 280),
-                          transitionBuilder: (c, a) => FadeTransition(opacity: a, child: SizeTransition(sizeFactor: a, axis: Axis.horizontal, child: c)),
-                          child: Row(key: ValueKey(_last), mainAxisSize: MainAxisSize.min, children: [
-                            Text(_last ? 'Get started' : 'Continue', style: const TextStyle(fontSize: 16.5)),
-                            const SizedBox(width: 8),
-                            const Icon(Icons.arrow_forward_rounded, size: 20),
-                          ]),
+                          duration: const Duration(milliseconds: 320),
+                          transitionBuilder: (c, a) => FadeTransition(opacity: a, child: SlideTransition(position: Tween(begin: const Offset(0, 0.5), end: Offset.zero).animate(a), child: c)),
+                          child: _last
+                              ? Row(key: const ValueKey('acct'), mainAxisAlignment: MainAxisAlignment.center, children: [
+                                  Text('Already have an account? ', style: TextStyle(color: context.nx.muted, fontSize: 13.5)),
+                                  HoverLink('Log in', onTap: () => context.go('/auth?mode=login'), style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700)),
+                                ])
+                              : Center(
+                                  key: const ValueKey('swipe'),
+                                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                                    Icon(Icons.swipe_rounded, size: 16, color: context.nx.faint),
+                                    const SizedBox(width: 6),
+                                    Text('Swipe or tap Continue', style: TextStyle(color: context.nx.faint, fontSize: 12.5)),
+                                  ]),
+                                ),
                         ),
                       ),
                     ]),
@@ -169,23 +223,28 @@ class _GetStartedScreenState extends ConsumerState<GetStartedScreen> {
 }
 
 class _PageBody extends StatelessWidget {
-  const _PageBody({required this.page, required this.active});
+  const _PageBody({required this.page, required this.active, this.shift = 0});
   final _Page page;
   final bool active;
+
+  /// -1..1: how far this page is from the centre while swiping (drives parallax).
+  final double shift;
 
   @override
   Widget build(BuildContext context) {
     final nx = context.nx;
     return LayoutBuilder(builder: (context, c) {
-      final tile = math.min(250.0, c.maxHeight * 0.32);
+      final tile = math.min(230.0, c.maxHeight * 0.22);
+      final hero = math.min(360.0, math.min(c.maxWidth * 0.9, c.maxHeight * 0.47));
       final head = TextStyle(fontSize: tile > 170 ? 40 : 34, fontWeight: FontWeight.w800, letterSpacing: -1.4, height: 1.08, color: nx.ink);
       return SingleChildScrollView(
         padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 12),
         child: ConstrainedBox(
           constraints: BoxConstraints(minHeight: c.maxHeight - 24),
           child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-            _IconTile(size: tile, halo: page.halo),
-            SizedBox(height: tile * 0.06),
+            // The hero lags behind the swipe for depth.
+            Transform.translate(offset: Offset(-shift * 90, 0), child: BunnyMascot(size: hero, pose: page.pose, bubble: page.bubble, active: active)),
+            SizedBox(height: tile * 0.02),
             if (active) ...[
               Reveal(
                 index: 0,
@@ -205,11 +264,7 @@ class _PageBody extends StatelessWidget {
                     WidgetSpan(
                       alignment: PlaceholderAlignment.baseline,
                       baseline: TextBaseline.alphabetic,
-                      child: ShaderMask(
-                        blendMode: BlendMode.srcIn,
-                        shaderCallback: (r) => const LinearGradient(colors: [NxColors.indigo, NxColors.purple, NxColors.teal]).createShader(r),
-                        child: Text(page.line2b, style: head),
-                      ),
+                      child: ShimmerText(page.line2b, style: head),
                     ),
                   ]),
                   textAlign: TextAlign.center,
@@ -217,32 +272,11 @@ class _PageBody extends StatelessWidget {
               ),
               const SizedBox(height: 12),
               Reveal(index: 3, child: Text(page.body, textAlign: TextAlign.center, style: TextStyle(fontSize: 15.5, height: 1.45, color: nx.ink.withValues(alpha: 0.82)))),
-              const SizedBox(height: 18),
+              const SizedBox(height: 14),
               Reveal(index: 4, child: _Marquee(rows: page.rows)),
-              const SizedBox(height: 18),
+              const SizedBox(height: 14),
               for (final (i, (icon, title, sub)) in page.features.indexed)
-                Reveal(
-                  index: 5 + i,
-                  child: Padding(
-                    padding: const EdgeInsets.only(bottom: 14),
-                    child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      SizedBox(
-                        width: 26,
-                        child: icon == null
-                            ? Padding(padding: const EdgeInsets.only(top: 7, left: 4), child: Container(width: 6, height: 6, decoration: BoxDecoration(color: nx.ink, shape: BoxShape.circle)))
-                            : Icon(icon, size: 20, color: nx.ink),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                          Text(title, style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16, color: nx.ink)),
-                          const SizedBox(height: 2),
-                          Text(sub, style: TextStyle(color: nx.muted, fontSize: 13.5, height: 1.35)),
-                        ]),
-                      ),
-                    ]),
-                  ),
-                ),
+                Reveal(index: 5 + i, offset: 24, child: _FeatureCard(icon: icon ?? Icons.check_rounded, title: title, sub: sub, colors: page.halo)),
             ] else
               const SizedBox(height: 320),
           ]),
@@ -457,14 +491,72 @@ class _Dots extends StatelessWidget {
                 final t = (1 - (p - i).abs()).clamp(0.0, 1.0);
                 return Container(
                   margin: const EdgeInsets.only(right: 7),
-                  width: 9 + 14 * t,
+                  width: 9 + 20 * t,
                   height: 9,
-                  decoration: BoxDecoration(borderRadius: BorderRadius.circular(9), color: Color.lerp(nx.borderStrong, nx.ink, t)),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(9),
+                    gradient: LinearGradient(colors: [Color.lerp(nx.borderStrong, NxColors.indigo, t)!, Color.lerp(nx.borderStrong, NxColors.teal, t)!]),
+                    boxShadow: t > 0.5 ? [BoxShadow(color: NxColors.purple.withValues(alpha: 0.35 * t), blurRadius: 8, offset: const Offset(0, 2))] : const [],
+                  ),
                 );
               }),
             ),
           ),
       ]),
+    );
+  }
+}
+
+/// Feature row as a glass card: gradient icon badge that pops in, hover lift and press squash.
+class _FeatureCard extends StatelessWidget {
+  const _FeatureCard({required this.icon, required this.title, required this.sub, required this.colors});
+  final IconData icon;
+  final String title, sub;
+  final List<Color> colors;
+
+  @override
+  Widget build(BuildContext context) {
+    final nx = context.nx;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: TiltOnHover(
+        child: LiquidPressable(
+          onTap: () {},
+          squash: 0.4,
+          radius: 20,
+          child: GlassPanel(
+            radius: 20,
+            blur: 10,
+            padding: const EdgeInsets.fromLTRB(12, 9, 12, 9),
+            child: Row(children: [
+              TweenAnimationBuilder<double>(
+                tween: Tween(begin: 0, end: 1),
+                duration: const Duration(milliseconds: 700),
+                curve: Curves.elasticOut,
+                builder: (context, v, child) => Transform.rotate(angle: (1 - v) * -0.6, child: Transform.scale(scale: v, child: child)),
+                child: Container(
+                  width: 38,
+                  height: 38,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: colors),
+                    boxShadow: [BoxShadow(color: colors.first.withValues(alpha: 0.35), blurRadius: 12, offset: const Offset(0, 4))],
+                  ),
+                  child: Icon(icon, size: 19, color: Colors.white),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(title, style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15.5, color: nx.ink)),
+                  const SizedBox(height: 2),
+                  Text(sub, style: TextStyle(color: nx.muted, fontSize: 13, height: 1.35)),
+                ]),
+              ),
+            ]),
+          ),
+        ),
+      ),
     );
   }
 }

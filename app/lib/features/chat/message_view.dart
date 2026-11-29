@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -76,7 +78,11 @@ class MessageView extends StatelessWidget {
     // The 3D bot is only shown while the reply is being generated; once the output is
     // done it shrinks away and the answer takes the full width.
     final generating = msg.status == 'thinking' || msg.status == 'streaming';
-    return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+    final canLike = msg.id != null && (msg.status == 'complete' || msg.status == 'stopped');
+    return _LikeLayer(
+      liked: msg.feedback == 1,
+      onDoubleTap: canLike && msg.feedback != 1 ? () => onFeedback(1) : null,
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
       AnimatedSize(
         duration: const Duration(milliseconds: 420),
         curve: Curves.easeOutCubic,
@@ -118,7 +124,8 @@ class MessageView extends StatelessWidget {
           if (msg.status == 'complete' || msg.status == 'stopped') _actions(context),
         ]),
       ),
-    ]);
+    ]),
+    );
   }
 
   Widget _actions(BuildContext context) {
@@ -488,4 +495,126 @@ class _RepoRow extends StatelessWidget {
       ),
     );
   }
+}
+
+
+/// Like animation for replies: double-tap a reply (or tap thumbs-up) and a heart pops,
+/// floats up and bursts into particles with a ring. Double-tap is detected from raw pointer
+/// events so links and buttons inside the reply keep responding instantly.
+class _LikeLayer extends StatefulWidget {
+  const _LikeLayer({required this.liked, required this.child, this.onDoubleTap});
+  final bool liked;
+  final Widget child;
+  final VoidCallback? onDoubleTap;
+  @override
+  State<_LikeLayer> createState() => _LikeLayerState();
+}
+
+class _LikeLayerState extends State<_LikeLayer> with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 950))
+    ..addStatusListener((s) {
+      if (s == AnimationStatus.completed && mounted) setState(() {});
+    });
+  Offset? _at;
+  Duration _lastUp = Duration.zero;
+  Offset _lastPos = Offset.zero;
+
+  void _play() {
+    if (MediaQuery.maybeDisableAnimationsOf(context) ?? false) return;
+    HapticFeedback.lightImpact();
+    setState(() {});
+    _c.forward(from: 0);
+  }
+
+  @override
+  void didUpdateWidget(_LikeLayer old) {
+    super.didUpdateWidget(old);
+    if (!old.liked && widget.liked) _play();
+  }
+
+  void _up(PointerUpEvent e) {
+    final quick = e.timeStamp - _lastUp < const Duration(milliseconds: 320);
+    if (quick && (e.localPosition - _lastPos).distance < 40) {
+      _at = e.localPosition;
+      _lastUp = Duration.zero;
+      if (widget.onDoubleTap != null) {
+        widget.onDoubleTap!();
+      } else if (widget.liked) {
+        _play(); // already liked: still a little celebration
+      }
+      return;
+    }
+    _lastUp = e.timeStamp;
+    _lastPos = e.localPosition;
+  }
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Stack(clipBehavior: Clip.none, children: [
+        Listener(onPointerUp: _up, child: widget.child),
+        if (_c.isAnimating)
+          Positioned.fill(
+            child: IgnorePointer(
+              child: RepaintBoundary(child: CustomPaint(painter: _HeartBurstPainter(_c, _at))),
+            ),
+          ),
+      ]);
+}
+
+class _HeartBurstPainter extends CustomPainter {
+  _HeartBurstPainter(this.anim, this.at) : super(repaint: anim);
+  final Animation<double> anim;
+  final Offset? at;
+
+  static const _colors = [Color(0xFFF472B6), Color(0xFFA855F7), Color(0xFF6366F1), Color(0xFF2DD4BF), Color(0xFFFB7185)];
+
+  static Path _heart(Offset c, double s) => Path()
+    ..moveTo(c.dx, c.dy + s * 0.42)
+    ..cubicTo(c.dx - s * 1.05, c.dy - s * 0.25, c.dx - s * 0.5, c.dy - s * 1.0, c.dx, c.dy - s * 0.42)
+    ..cubicTo(c.dx + s * 0.5, c.dy - s * 1.0, c.dx + s * 1.05, c.dy - s * 0.25, c.dx, c.dy + s * 0.42)
+    ..close();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final t = anim.value;
+    // Default spot: the thumbs-up button at the bottom-left of the reply.
+    final o = at ?? Offset(64, size.height - 18);
+    final fade = t < 0.6 ? 1.0 : 1 - (t - 0.6) / 0.4;
+
+    // Ring.
+    canvas.drawCircle(o, 12 + 46 * Curves.easeOutCubic.transform(t), Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.4 * (1 - t)
+      ..color = const Color(0xFFA855F7).withValues(alpha: 0.5 * (1 - t)));
+
+    // Particles.
+    for (var i = 0; i < 12; i++) {
+      final a = i / 12 * math.pi * 2 + 0.3;
+      final d = 16 + 44 * Curves.easeOutCubic.transform(t);
+      final p = o + Offset(math.cos(a), math.sin(a)) * d;
+      canvas.drawCircle(p, (i.isEven ? 3.6 : 2.4) * (1 - t), Paint()..color = _colors[i % _colors.length].withValues(alpha: fade));
+    }
+
+    // Heart: pop with overshoot, then float up and fade.
+    final pop = t < 0.3 ? Curves.easeOutBack.transform(t / 0.3) * 1.3 : 1.3 - 0.3 * Curves.easeOut.transform(((t - 0.3) / 0.3).clamp(0.0, 1.0));
+    final c = o + Offset(0, -34 * Curves.easeOutCubic.transform(t));
+    final s = 18 * pop;
+    final heart = _heart(c, s);
+    canvas.drawPath(heart, Paint()
+      ..shader = const LinearGradient(colors: [Color(0xFFF472B6), Color(0xFFA855F7)], begin: Alignment.topLeft, end: Alignment.bottomRight)
+          .createShader(Rect.fromCircle(center: c, radius: s))
+      ..color = Colors.white.withValues(alpha: fade));
+    canvas.drawPath(heart, Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.5
+      ..color = Colors.white.withValues(alpha: 0.8 * fade));
+  }
+
+  @override
+  bool shouldRepaint(_HeartBurstPainter old) => old.at != at;
 }

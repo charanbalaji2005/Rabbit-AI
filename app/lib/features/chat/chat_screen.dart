@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 import '../../core/api_client.dart';
 import '../../core/theme.dart';
@@ -37,6 +37,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   int _cinematic = 0;
   bool _showJump = false;
 
+  /// Finished messages don't change while a reply streams, so their widgets are reused
+  /// instead of re-parsing their Markdown on every streamed token.
+  final _msgCache = <ChatMsg, (String, Widget)>{};
+  double _lastInset = 0;
+
   @override
   void initState() {
     super.initState();
@@ -69,14 +74,20 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         _chat.setTarget(last);
         return;
       }
-      final agents = await repo.list();
-      if (agents.isNotEmpty) {
-        _chat.setTarget(ChatTarget.agent(agents.first));
+      // Default AI: the free Groq tier (the server lists its preferred Groq model first).
+      final cat = await repo.catalog();
+      final groq = cat.models.where((m) => m.available && m.provider == 'free').firstOrNull;
+      if (groq != null) {
+        _chat.setTarget(ChatTarget.model(groq), remember: false);
         return;
       }
-      final cat = await repo.catalog();
+      final agents = await repo.list();
+      if (agents.isNotEmpty) {
+        _chat.setTarget(ChatTarget.agent(agents.first), remember: false);
+        return;
+      }
       final model = cat.models.where((m) => m.available).firstOrNull;
-      if (model != null) _chat.setTarget(ChatTarget.model(model));
+      if (model != null) _chat.setTarget(ChatTarget.model(model), remember: false);
     } catch (_) {/* user picks manually */}
   }
 
@@ -207,6 +218,24 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     );
   }
 
+  Widget _messageView(ChatMsg m, DotPalette palette, AvatarStyle style) {
+    final sig = '${m.id}|${m.status}|${m.feedback}|${m.content.length}|${m.error}|${palette.hashCode}|${style.name}|${_chat.target?.isAgent}';
+    final hit = _msgCache[m];
+    if (hit != null && hit.$1 == sig) return hit.$2;
+    final w = MessageView(
+      key: ObjectKey(m),
+      msg: m,
+      palette: palette,
+      style: style,
+      isAgent: _chat.target?.isAgent ?? false,
+      onRetry: () => _chat.retry(m),
+      onFeedback: (v) => _feedback(m, v),
+    );
+    if (_msgCache.length > 300) _msgCache.clear();
+    _msgCache[m] = (sig, w);
+    return w;
+  }
+
   @override
   Widget build(BuildContext context) {
     final user = ref.watch(authControllerProvider).valueOrNull;
@@ -222,6 +251,12 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       );
     }
 
+    final inset = MediaQuery.viewInsetsOf(context).bottom;
+    if (inset != _lastInset) {
+      _lastInset = inset;
+      if (_stickToBottom) WidgetsBinding.instance.addPostFrameCallback((_) => _jumpToBottom());
+    }
+
     final composer = Composer(
       draftKey: _chat.conversationId ?? 'new',
       target: _chat.target,
@@ -233,9 +268,14 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       incognito: _chat.incognito,
     );
 
-    final body = AnimatedSwitcher(
-      duration: const Duration(milliseconds: 350),
+    final switcher = AnimatedSwitcher(
+      duration: const Duration(milliseconds: 320),
       switchInCurve: Curves.easeOutCubic,
+      switchOutCurve: Curves.easeInCubic,
+      transitionBuilder: (child, a) => FadeTransition(
+        opacity: a,
+        child: SlideTransition(position: Tween(begin: const Offset(0, 0.02), end: Offset.zero).animate(a), child: child),
+      ),
       child: _chat.messages.isEmpty
           ? _Welcome(
               key: const ValueKey('welcome'),
@@ -244,7 +284,6 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
               mood: _listening ? FaceMood.listening : FaceMood.idle,
               palette: palette,
               style: style,
-              composer: composer,
               incognito: _chat.incognito,
               onIncognito: (v) => setState(() => _chat.incognito = v),
               onSuggestion: (s) => _chat.target == null ? _pickTarget() : _send(s, const []),
@@ -275,6 +314,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                 Expanded(
                   child: ListView.separated(
                     controller: _scroll,
+                    keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
                     padding: const EdgeInsets.fromLTRB(0, 20, 0, 24),
                     itemCount: _chat.messages.length,
                     separatorBuilder: (_, __) => const SizedBox(height: 22),
@@ -297,26 +337,18 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                                 ),
                               ),
                             ),
-                          MessageView(
-                          msg: m,
-                          palette: palette,
-                          style: style,
-                          isAgent: _chat.target?.isAgent ?? false,
-                          onRetry: () => _chat.retry(m),
-                          onFeedback: (v) => _feedback(m, v),
-                        ),
+                          _messageView(m, palette, style),
                         ]),
                       );
                     },
                   ),
                 ),
-                PageBody(maxWidth: 800, child: Padding(padding: const EdgeInsets.only(bottom: 16), child: SafeArea(top: false, child: composer))),
               ]),
               if (_showJump)
                 Positioned(
                   right: 0,
                   left: 0,
-                  bottom: 150,
+                  bottom: 12,
                   child: Center(
                     child: CircleControl(
                       size: 40,
@@ -331,6 +363,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                 ),
             ]),
     );
+
+    final body = Column(children: [
+      Expanded(child: switcher),
+      PageBody(maxWidth: 800, child: SafeArea(top: false, child: Padding(padding: const EdgeInsets.only(bottom: 16), child: composer))),
+    ]);
 
     return CinematicStage(trigger: _cinematic, originAt: const Alignment(0, -0.38), child: body);
   }
@@ -364,7 +401,6 @@ class _Welcome extends StatelessWidget {
     required this.target,
     required this.mood,
     required this.palette,
-    required this.composer,
     required this.onSuggestion,
     this.style = AvatarStyle.sphere,
     this.incognito = false,
@@ -376,7 +412,6 @@ class _Welcome extends StatelessWidget {
   final FaceMood mood;
   final DotPalette palette;
   final AvatarStyle style;
-  final Widget composer;
   final ValueChanged<String> onSuggestion;
   final bool incognito;
   final ValueChanged<bool>? onIncognito;
@@ -399,12 +434,15 @@ class _Welcome extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final nx = context.nx;
+    // The composer lives in ChatScreen below this view, so when the keyboard opens the page
+    // shrinks and the composer rides up with it instead of being covered.
     return LayoutBuilder(builder: (context, c) {
-      final faceSize = (c.maxHeight * 0.2).clamp(96.0, 170.0);
-      return SingleChildScrollView(
-        child: ConstrainedBox(
-          constraints: BoxConstraints(minHeight: c.maxHeight),
-          child: PageBody(
+            final faceSize = (c.maxHeight * 0.26).clamp(72.0, 170.0);
+            return SingleChildScrollView(
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minHeight: c.maxHeight),
+                child: PageBody(
             maxWidth: 800,
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               SizedBox(height: c.maxHeight * 0.06),
@@ -463,17 +501,20 @@ class _Welcome extends StatelessWidget {
                 height: 104,
                 child: ListView.separated(
                   scrollDirection: Axis.horizontal,
+                  clipBehavior: Clip.none,
                   itemCount: _suggestions.length,
                   separatorBuilder: (_, __) => const SizedBox(width: 10),
-                  itemBuilder: (context, i) => Reveal(index: 3 + i, child: _SuggestionCard(text: _suggestions[i], onTap: () => onSuggestion(_suggestions[i]))),
+                  itemBuilder: (context, i) => Reveal(
+                    index: 3 + i,
+                    child: SwipeParallax(child: _SuggestionCard(text: _suggestions[i], onTap: () => onSuggestion(_suggestions[i]))),
+                  ),
                 ),
               ),
               const SizedBox(height: 12),
-              SafeArea(top: false, child: Padding(padding: const EdgeInsets.only(bottom: 16), child: composer)),
             ]),
           ),
-        ),
-      );
+              ),
+            );
     });
   }
 }
@@ -486,32 +527,67 @@ class _SuggestionCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final nx = context.nx;
-    return Container(
+    return SizedBox(
       width: 158,
-      padding: const EdgeInsets.all(1.2),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(18),
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [NxColors.accentBlue.withValues(alpha: 0.8), NxColors.accentPink.withValues(alpha: 0.6), NxColors.accentLavender],
-        ),
-      ),
-      child: Material(
-        color: nx.surface,
-        borderRadius: BorderRadius.circular(17),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(17),
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(12, 12, 10, 8),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Expanded(child: Text(text, maxLines: 3, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14, height: 1.3))),
-              Align(alignment: Alignment.bottomRight, child: Icon(Icons.arrow_upward_rounded, size: 18, color: nx.muted)),
-            ]),
+      child: LiquidPressable(
+        onTap: onTap,
+        radius: 18,
+        child: Container(
+          padding: const EdgeInsets.all(1.2),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(18),
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [NxColors.accentBlue.withValues(alpha: 0.8), NxColors.accentPink.withValues(alpha: 0.6), NxColors.accentLavender],
+            ),
+          ),
+          child: DecoratedBox(
+            decoration: BoxDecoration(color: nx.surface, borderRadius: BorderRadius.circular(17)),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 12, 10, 8),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Expanded(child: Text(text, maxLines: 3, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14, height: 1.3, color: nx.ink))),
+                Align(alignment: Alignment.bottomRight, child: Icon(Icons.arrow_upward_rounded, size: 18, color: nx.muted)),
+              ]),
+            ),
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Swipe effect for items in a horizontal list: cards near the edges tilt away in 3D and
+/// shrink slightly, so swiping through them feels like flipping through a deck.
+class SwipeParallax extends StatelessWidget {
+  const SwipeParallax({super.key, required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final position = Scrollable.maybeOf(context)?.position;
+    if (position == null || (MediaQuery.maybeDisableAnimationsOf(context) ?? false)) return child;
+    return AnimatedBuilder(
+      animation: position,
+      child: child,
+      builder: (context, child) {
+        final box = context.findRenderObject() as RenderBox?;
+        final viewport = box == null || !box.attached || !box.hasSize ? null : RenderAbstractViewport.maybeOf(box);
+        if (box == null || viewport == null || !position.hasViewportDimension) return child!;
+        final leading = viewport.getOffsetToReveal(box, 0).offset;
+        // 0 = card at the left edge, 1 = card at the right edge of the list.
+        final t = ((leading - position.pixels) / (position.viewportDimension - box.size.width).clamp(1.0, double.infinity)).clamp(-0.6, 1.6);
+        final away = t < 0 ? -t : (t > 1 ? t - 1 : 0.0);
+        return Transform(
+          alignment: t < 0.5 ? Alignment.centerRight : Alignment.centerLeft,
+          transform: Matrix4.identity()
+            ..setEntry(3, 2, 0.0012)
+            ..rotateY((t - 0.5) * -0.22)
+            ..scaleByDouble(1 - 0.08 * away, 1 - 0.08 * away, 1, 1),
+          child: Opacity(opacity: (1 - 0.5 * away).clamp(0.0, 1.0), child: child),
+        );
+      },
     );
   }
 }

@@ -11,6 +11,9 @@ import '../../widgets/motion.dart';
 
 enum AuthMode { login, register }
 
+/// Fields cascade in one after another.
+List<Widget> _stagger(List<Widget> children) => [for (final (i, c) in children.indexed) Reveal(index: i, offset: 20, child: c)];
+
 /// Segmented [ Login | Register ] switch.
 class AuthModeToggle extends StatelessWidget {
   const AuthModeToggle({super.key, required this.mode, required this.onChanged});
@@ -18,39 +21,13 @@ class AuthModeToggle extends StatelessWidget {
   final ValueChanged<AuthMode> onChanged;
 
   @override
-  Widget build(BuildContext context) {
-    final nx = context.nx;
-    Widget seg(AuthMode m, String label) {
-      final selected = m == mode;
-      return Expanded(
-        child: Semantics(
-          button: true,
-          selected: selected,
-          child: GestureDetector(
-            onTap: () => onChanged(m),
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 220),
-              curve: Curves.easeOutCubic,
-              height: 40,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: selected ? nx.inverse : Colors.transparent,
-                borderRadius: BorderRadius.circular(999),
-              ),
-              child: Text(label,
-                  style: TextStyle(fontWeight: FontWeight.w600, color: selected ? nx.onInverse : nx.muted)),
-            ),
-          ),
-        ),
+  Widget build(BuildContext context) => SlidingSegments<AuthMode>(
+        values: const [AuthMode.login, AuthMode.register],
+        labels: const ['Login', 'Register'],
+        icons: const [Icons.login_rounded, Icons.person_add_alt_1_rounded],
+        selected: mode,
+        onChanged: onChanged,
       );
-    }
-
-    return Container(
-      padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(color: nx.raised, borderRadius: BorderRadius.circular(999)),
-      child: Row(children: [seg(AuthMode.login, 'Login'), seg(AuthMode.register, 'Register')]),
-    );
-  }
 }
 
 class GoogleAuthButton extends ConsumerStatefulWidget {
@@ -103,10 +80,13 @@ class _ErrorBanner extends StatelessWidget {
   final String? message;
   @override
   Widget build(BuildContext context) => AnimatedSize(
-        duration: const Duration(milliseconds: 200),
+        duration: const Duration(milliseconds: 320),
+        curve: Curves.easeOutBack,
         child: message == null
             ? const SizedBox(width: double.infinity)
-            : Container(
+            : Shake(
+                trigger: message,
+                child: Container(
                 width: double.infinity,
                 margin: const EdgeInsets.only(bottom: 12),
                 padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
@@ -114,7 +94,12 @@ class _ErrorBanner extends StatelessWidget {
                   color: context.nx.danger.withValues(alpha: 0.08),
                   borderRadius: BorderRadius.circular(14),
                 ),
-                child: Text(message!, style: TextStyle(color: context.nx.danger, fontSize: 13)),
+                child: Row(children: [
+                  Icon(Icons.error_outline_rounded, size: 18, color: context.nx.danger),
+                  const SizedBox(width: 8),
+                  Expanded(child: Text(message!, style: TextStyle(color: context.nx.danger, fontSize: 13))),
+                ]),
+              ),
               ),
       );
 }
@@ -161,7 +146,7 @@ class _LoginFormState extends ConsumerState<LoginForm> {
     return Form(
       key: _form,
       child: AutofillGroup(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
+        child: Column(mainAxisSize: MainAxisSize.min, children: _stagger([
           _ErrorBanner(_error),
           PillField(
             controller: _email,
@@ -195,7 +180,7 @@ class _LoginFormState extends ConsumerState<LoginForm> {
           LoadingButton(label: 'Log In', loading: _loading, onPressed: _submit, height: widget.dense ? 46 : 50),
           const OrDivider(),
           GoogleAuthButton(onError: (m) => setState(() => _error = m)),
-        ]),
+        ])),
       ),
     );
   }
@@ -247,7 +232,7 @@ class _RegisterFormState extends ConsumerState<RegisterForm> {
     return Form(
       key: _form,
       child: AutofillGroup(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
+        child: Column(mainAxisSize: MainAxisSize.min, children: _stagger([
           _ErrorBanner(_error),
           PillField(
             controller: _name,
@@ -296,20 +281,14 @@ class _RegisterFormState extends ConsumerState<RegisterForm> {
           const OrDivider(),
           GoogleAuthButton(onError: (m) => setState(() => _error = m)),
           const SizedBox(height: 12),
-          Wrap(alignment: WrapAlignment.center, children: [
+          Wrap(alignment: WrapAlignment.center, crossAxisAlignment: WrapCrossAlignment.center, children: [
             Text('By creating an account you agree to the ', style: TextStyle(fontSize: 12, color: nx.muted)),
-            GestureDetector(
-              onTap: () => context.push('/terms'),
-              child: const Text('Terms', style: TextStyle(fontSize: 12, decoration: TextDecoration.underline)),
-            ),
+            HoverLink('Terms', underline: true, onTap: () => context.push('/terms'), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
             Text(' and ', style: TextStyle(fontSize: 12, color: nx.muted)),
-            GestureDetector(
-              onTap: () => context.push('/privacy'),
-              child: const Text('Privacy Policy', style: TextStyle(fontSize: 12, decoration: TextDecoration.underline)),
-            ),
+            HoverLink('Privacy Policy', underline: true, onTap: () => context.push('/privacy'), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
             Text('.', style: TextStyle(fontSize: 12, color: nx.muted)),
           ]),
-        ]),
+        ])),
       ),
     );
   }

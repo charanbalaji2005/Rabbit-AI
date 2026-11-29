@@ -239,7 +239,7 @@ class _PersonaFormState extends ConsumerState<_PersonaForm> {
                     shape: BoxShape.circle,
                     border: Border.all(color: _color == name ? nx.ink : Colors.transparent, width: 2),
                   ),
-                  child: DotFace(size: 52, palette: DotPalette.of(name), style: AvatarStyle.of(_style), followPointer: false, mood: _color == name ? FaceMood.happy : FaceMood.idle),
+                  child: DotFace(size: 52, palette: DotPalette.of(name), style: AvatarStyle.of(_style), followPointer: false, mood: _color == name ? FaceMood.happy : FaceMood.idle, animate: _color == name),
                 ),
               ),
             ),
@@ -248,7 +248,7 @@ class _PersonaFormState extends ConsumerState<_PersonaForm> {
         Wrap(spacing: 8, runSpacing: 8, children: [
           for (final st in AvatarStyle.values)
             ChoiceChip(
-              avatar: SizedBox.square(dimension: 22, child: DotFace(size: 22, style: st, palette: DotPalette.of(_color), followPointer: false)),
+              avatar: SizedBox.square(dimension: 22, child: DotFace(size: 22, style: st, palette: DotPalette.of(_color), followPointer: false, animate: false, pose: 1.2)),
               label: Text(st.label),
               selected: _style == st.name,
               onSelected: (_) => setState(() => _style = st.name),
@@ -628,7 +628,6 @@ class _LearningTabState extends ConsumerState<_LearningTab> {
   String get _id => widget.agent.id;
   late Future<List<Memory>> _memories = _repo.memories(_id);
   late Future<List<Example>> _examples = _repo.examples(_id);
-  late Future<FinetuneState> _ft = _repo.finetune(_id);
   late Future<List<LearningEvent>> _events = _repo.events(_id);
   final _newMemory = TextEditingController();
   String _category = 'preference';
@@ -636,7 +635,6 @@ class _LearningTabState extends ConsumerState<_LearningTab> {
   void _reload() => setState(() {
         _memories = _repo.memories(_id);
         _examples = _repo.examples(_id);
-        _ft = _repo.finetune(_id);
         _events = _repo.events(_id);
       });
 
@@ -697,29 +695,6 @@ class _LearningTabState extends ConsumerState<_LearningTab> {
     if (ok == true && input.text.trim().isNotEmpty && output.text.trim().isNotEmpty) {
       await _run(() => _repo.addExample(_id, input.text.trim(), output.text.trim()), 'Example added.');
     }
-  }
-
-  Future<void> _startFinetune() async {
-    final c = TextEditingController(text: 'gpt-4o-mini-2024-07-18');
-    final base = await showLiquidDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Fine-tune with OpenAI'),
-        content: SizedBox(
-          width: 440,
-          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const Text('Your approved examples are uploaded to OpenAI with your key and a fine-tuning job starts. OpenAI bills your account for training and for using the resulting model.'),
-            const SizedBox(height: 14),
-            TextField(controller: c, decoration: const InputDecoration(labelText: 'Base model (a fine-tunable snapshot)')),
-          ]),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, c.text.trim()), child: const Text('Start fine-tune')),
-        ],
-      ),
-    );
-    if (base != null && base.isNotEmpty) await _run(() => _repo.startFinetune(_id, base), 'Fine-tune started. It can take from minutes to hours.');
   }
 
   @override

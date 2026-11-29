@@ -8,6 +8,7 @@ import 'package:go_router/go_router.dart';
 import '../../core/api_client.dart';
 import '../../core/theme.dart';
 import '../../core/util.dart';
+import '../../widgets/dot_face.dart';
 import '../../widgets/common.dart';
 import '../auth/auth_repository.dart';
 import 'profile_repository.dart';
@@ -143,9 +144,54 @@ class _AccountTabState extends ConsumerState<_AccountTab> {
         const SizedBox(height: 24),
         Text('Profile Details', style: context.text.titleLarge?.copyWith(fontWeight: FontWeight.w400)),
         const SizedBox(height: 18),
-        NxAvatar(initial: user?.initial ?? '?', dataUri: _avatar, size: 100),
-        TextButton.icon(onPressed: _pickAvatar, icon: const Icon(Icons.upload_rounded, size: 18), label: const Text('Upload image')),
-        if (_avatar != null) TextButton(onPressed: () => setState(() => _avatar = null), child: Text('Remove image', style: TextStyle(color: nx.muted))),
+        Row(children: [
+          AnimatedSwitcher(
+            duration: const Duration(milliseconds: 380),
+            switchInCurve: Curves.easeOutBack,
+            transitionBuilder: (c, a) => ScaleTransition(scale: a, child: FadeTransition(opacity: a, child: c)),
+            child: NxAvatar(key: ValueKey(_avatar ?? 'seed'), initial: user?.initial ?? '?', dataUri: _avatar, seed: user?.id, size: 100),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              TextButton.icon(
+                onPressed: () => setState(() => _avatar = AgentAvatarSpec.random(AgentAvatarSpec.parse(_avatar)).value),
+                icon: const Icon(Icons.shuffle_rounded, size: 18),
+                label: const Text('Random AI avatar'),
+              ),
+              TextButton.icon(onPressed: _pickAvatar, icon: const Icon(Icons.upload_rounded, size: 18), label: const Text('Upload image')),
+              if (_avatar != null) TextButton(onPressed: () => setState(() => _avatar = null), child: Text('Reset', style: TextStyle(color: nx.muted))),
+            ]),
+          ),
+        ]),
+        const SizedBox(height: 10),
+        Text('Pick an AI agent', style: TextStyle(color: nx.muted, fontSize: 13, fontWeight: FontWeight.w600)),
+        const SizedBox(height: 8),
+        SizedBox(
+          height: 64,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            itemCount: AgentAvatarSpec.gallery.length,
+            separatorBuilder: (_, __) => const SizedBox(width: 8),
+            itemBuilder: (context, i) {
+              final spec = AgentAvatarSpec.gallery[i];
+              final selected = _avatar == spec.value;
+              return LiquidPressable(
+                radius: 999,
+                onTap: () => setState(() => _avatar = spec.value),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 220),
+                  curve: Curves.easeOutCubic,
+                  padding: const EdgeInsets.all(3),
+                  decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: selected ? nx.ink : Colors.transparent, width: 2)),
+                  child: AgentAvatar(spec: spec, size: 52),
+                ),
+              );
+            },
+          ),
+        ),
+        const SizedBox(height: 4),
+        Text('Save to keep your new picture.', style: TextStyle(color: nx.faint, fontSize: 12)),
         gap,
         TextFormField(
           controller: _name,
