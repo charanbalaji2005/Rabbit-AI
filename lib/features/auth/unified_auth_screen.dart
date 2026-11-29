@@ -40,7 +40,7 @@ class _PhoneHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
-          NexoraLogo(color: Colors.white, size: 18 * scale),
+          RabbitLogo(color: Colors.white, size: 18 * scale),
           const Spacer(),
           Material(
             color: Colors.white,
@@ -178,7 +178,7 @@ class _DesktopAuth extends StatelessWidget {
             child: ExcludeSemantics(
               child: RotatedBox(
                 quarterTurns: 3,
-                child: Text('NEXORA',
+                child: Text('RABBIT',
                     style: TextStyle(
                       fontSize: c.maxHeight * 0.34,
                       fontWeight: FontWeight.w800,
@@ -195,9 +195,9 @@ class _DesktopAuth extends StatelessWidget {
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(88, 56, 32, 40),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  InkWell(onTap: () => context.go('/welcome'), child: const NexoraLogo(size: 28)),
+                  InkWell(onTap: () => context.go('/welcome'), child: const RabbitLogo(size: 28)),
                   const Spacer(),
-                  const Padding(padding: EdgeInsets.only(left: 120), child: NexoraOrb(size: 190)),
+                  const Padding(padding: EdgeInsets.only(left: 120), child: RabbitOrb(size: 190)),
                   const Spacer(),
                   Text('Brilliance.',
                       style: TextStyle(fontSize: (c.maxWidth * 0.062).clamp(64, 108), fontWeight: FontWeight.w700, letterSpacing: -3, height: 1)),

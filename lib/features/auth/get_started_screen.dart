@@ -60,7 +60,7 @@ const _pages = [
     body: 'Lock private chats, go incognito, draft emails that open in your mail app, and call your agents from any app.',
     rows: [
       [('Locked chats', true), ('Incognito', false), ('Email drafts', false), ('Share links', false)],
-      [('OpenAI-compatible API', false), ('nexora CLI', false), ('Resume grader', true), ('GitHub import', false)],
+      [('OpenAI-compatible API', false), ('rabbit CLI', false), ('Resume grader', true), ('GitHub import', false)],
     ],
     features: [
       (null, 'Locked & incognito chats', 'PIN or fingerprint to open. Incognito is never saved.'),
@@ -118,7 +118,7 @@ class _GetStartedScreenState extends ConsumerState<GetStartedScreen> {
                     padding: const EdgeInsets.fromLTRB(22, 12, 18, 0),
                     child: Reveal(
                       child: Row(children: [
-                        const NexoraLogo(size: 20),
+                        const RabbitLogo(size: 20),
                         const Spacer(),
                         ThemeToggle(size: 42, mode: ref.watch(themeModeProvider), onChanged: (m) => ref.read(themeModeProvider.notifier).set(m)),
                         const SizedBox(width: 10),
@@ -358,7 +358,7 @@ class _IconTileState extends State<_IconTile> with SingleTickerProviderStateMixi
                       ..rotateY(ry),
                     child: DecoratedBox(
                       decoration: BoxDecoration(shape: BoxShape.circle, boxShadow: [BoxShadow(color: widget.halo[0].withValues(alpha: 0.25), blurRadius: s * 0.25, spreadRadius: -s * 0.12)]),
-                      child: NexoraMark(size: s * 1.08),
+                      child: RabbitMark(size: s * 1.08),
                     ),
                   ),
                 ),

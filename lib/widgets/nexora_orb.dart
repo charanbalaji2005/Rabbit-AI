@@ -6,17 +6,17 @@ import '../core/theme.dart';
 
 /// The glass orb used on the Get Started and auth pages: a dark sphere with
 /// iridescent teal/cyan/violet light drifting inside, a specular highlight and a glowing rim.
-class NexoraOrb extends StatefulWidget {
-  const NexoraOrb({super.key, this.size = 200, this.active = false, this.glow = true});
+class RabbitOrb extends StatefulWidget {
+  const RabbitOrb({super.key, this.size = 200, this.active = false, this.glow = true});
   final double size;
   final bool active;
   final bool glow;
 
   @override
-  State<NexoraOrb> createState() => _NexoraOrbState();
+  State<RabbitOrb> createState() => _RabbitOrbState();
 }
 
-class _NexoraOrbState extends State<NexoraOrb> with SingleTickerProviderStateMixin {
+class _RabbitOrbState extends State<RabbitOrb> with SingleTickerProviderStateMixin {
   late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(seconds: 14));
 
   @override

@@ -206,7 +206,7 @@ class _ComposerState extends ConsumerState<Composer> {
                         hints: widget.incognito
                             ? const ['Incognito: not saved, nothing learned', 'Ask anything privately']
                             : const [
-                                'Ask Nexora anything…',
+                                'Ask Rabbit AI anything…',
                                 'Attach a PDF, sheet, image or code',
                                 'Say “try again, but shorter” to regenerate',
                                 'Say “share this chat” for a public link',

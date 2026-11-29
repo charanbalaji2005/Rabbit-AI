@@ -117,7 +117,7 @@ class SplashScreen extends ConsumerWidget {
             const SizedBox(height: 12),
             OutlinedButton(onPressed: () => ref.read(authControllerProvider.notifier).retry(), child: const Text('Try again')),
           ] else
-            const NexoraLogo(size: 20),
+            const RabbitLogo(size: 20),
         ]),
       ),
     );

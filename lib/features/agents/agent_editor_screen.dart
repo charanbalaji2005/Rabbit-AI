@@ -1059,13 +1059,13 @@ class _ApiTabState extends ConsumerState<_ApiTab> {
       Text('Examples', style: context.text.titleMedium),
       const SizedBox(height: 10),
       CopyableCode(label: 'cURL', '''curl $base/chat/completions \\
-  -H "Authorization: Bearer \$NEXORA_API_KEY" \\
+  -H "Authorization: Bearer \$RABBIT_API_KEY" \\
   -H "Content-Type: application/json" \\
   -d '{"messages":[{"role":"user","content":"Hello!"}]}\''''),
       const SizedBox(height: 10),
       CopyableCode(label: 'JavaScript (openai SDK)', '''import OpenAI from "openai";
 
-const client = new OpenAI({ baseURL: "$base", apiKey: process.env.NEXORA_API_KEY });
+const client = new OpenAI({ baseURL: "$base", apiKey: process.env.RABBIT_API_KEY });
 const res = await client.chat.completions.create({
   model: "${widget.agent.id}",
   messages: [{ role: "user", content: "Hello!" }],
@@ -1075,7 +1075,7 @@ console.log(res.choices[0].message.content);'''),
       CopyableCode(label: 'Python (openai SDK)', '''from openai import OpenAI
 import os
 
-client = OpenAI(base_url="$base", api_key=os.environ["NEXORA_API_KEY"])
+client = OpenAI(base_url="$base", api_key=os.environ["RABBIT_API_KEY"])
 stream = client.chat.completions.create(
     model="${widget.agent.id}",
     messages=[{"role": "user", "content": "Hello!"}],

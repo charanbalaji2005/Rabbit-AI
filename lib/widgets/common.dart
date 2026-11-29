@@ -10,48 +10,57 @@ import 'dot_face.dart';
 import 'glass.dart';
 import 'motion.dart';
 
-/// Brand mark: the ringed, smiling planet (line art with halftone shading and a sparkle).
-class NexoraMark extends StatelessWidget {
-  const NexoraMark({super.key, this.size = 24, this.color, this.sparkle = true});
+/// Brand mark: the smiling rabbit (line art with halftone shading and a sparkle).
+class RabbitMark extends StatelessWidget {
+  const RabbitMark({super.key, this.size = 24, this.color, this.sparkle = true});
   final double size;
   final Color? color;
   final bool sparkle;
   @override
   Widget build(BuildContext context) => CustomPaint(
         size: Size.square(size),
-        painter: NexoraMarkPainter(color ?? context.nx.ink, fill: Theme.of(context).brightness == Brightness.dark ? const Color(0xFF1C1C20) : Colors.white, sparkle: sparkle),
+        painter: RabbitMarkPainter(color ?? context.nx.ink, fill: Theme.of(context).brightness == Brightness.dark ? const Color(0xFF1C1C20) : Colors.white, sparkle: sparkle),
       );
 }
 
-class NexoraMarkPainter extends CustomPainter {
-  NexoraMarkPainter(this.ink, {this.fill = Colors.white, this.sparkle = true});
+class RabbitMarkPainter extends CustomPainter {
+  RabbitMarkPainter(this.ink, {this.fill = Colors.white, this.sparkle = true});
   final Color ink, fill;
   final bool sparkle;
 
   @override
   void paint(Canvas canvas, Size s) {
+    // Geometry matches branding/generate_icons.py so the launcher icon and in-app mark agree.
     final w = s.width;
-    final c = Offset(w * 0.46, w * 0.54);
-    final r = w * 0.30;
+    final sw = w * 0.055;
     final stroke = Paint()
       ..color = ink
       ..style = PaintingStyle.stroke
-      ..strokeWidth = w * 0.055
+      ..strokeWidth = sw
       ..strokeCap = StrokeCap.round;
-    final ring = Rect.fromCenter(center: Offset.zero, width: r * 3.1, height: r * 0.95);
-    void ringArc(double start, double sweep) {
+    final solid = Paint()..color = ink;
+    final paper = Paint()..color = fill;
+
+    // Ears, tilted outward, drawn behind the head.
+    for (final (ex, rot) in [(0.385, -0.22), (0.615, 0.22)]) {
+      final a = w * 0.085, b = w * 0.215;
       canvas.save();
-      canvas.translate(c.dx, c.dy + r * 0.08);
-      canvas.rotate(-0.38);
-      canvas.drawArc(ring, start, sweep, false, stroke);
+      canvas.translate(w * ex, w * 0.30);
+      canvas.rotate(rot);
+      final ear = Rect.fromCenter(center: Offset.zero, width: a * 2, height: b * 2);
+      canvas.drawOval(ear, paper);
+      canvas.drawOval(ear, stroke);
+      canvas.drawOval(Rect.fromCenter(center: Offset(0, b * 0.10), width: a * 0.80, height: b * 1.24), Paint()..color = ink.withValues(alpha: 0.12));
       canvas.restore();
     }
 
-    ringArc(math.pi * 1.08, math.pi * 0.84); // back of the ring
-    canvas.drawCircle(c, r, Paint()..color = fill);
+    // Head.
+    final c = Offset(w * 0.5, w * 0.635);
+    final r = w * 0.275;
+    canvas.drawCircle(c, r, paper);
     // Halftone shading toward the lower right.
     canvas.save();
-    canvas.clipPath(Path()..addOval(Rect.fromCircle(center: c, radius: r)));
+    canvas.clipPath(Path()..addOval(Rect.fromCircle(center: c, radius: r - sw / 2)));
     final dot = Paint()..color = ink.withValues(alpha: 0.85);
     final step = r * 0.17;
     for (var y = c.dy - r; y <= c.dy + r; y += step) {
@@ -63,14 +72,32 @@ class NexoraMarkPainter extends CustomPainter {
     }
     canvas.restore();
     canvas.drawCircle(c, r, stroke);
-    ringArc(math.pi * -0.08, math.pi * 1.16); // front of the ring
-    // Face.
-    final eye = Paint()..color = ink;
-    canvas.drawOval(Rect.fromCenter(center: c + Offset(-r * 0.32, -r * 0.12), width: r * 0.16, height: r * 0.24), eye);
-    canvas.drawOval(Rect.fromCenter(center: c + Offset(r * 0.26, -r * 0.12), width: r * 0.16, height: r * 0.24), eye);
-    canvas.drawArc(Rect.fromCenter(center: c + Offset(-r * 0.03, r * 0.1), width: r * 0.62, height: r * 0.42), 0.35, math.pi - 0.7, false, stroke..strokeWidth = w * 0.045);
+
+    // Face: eyes, nose and a little "w" mouth.
+    for (final dx in [-0.36, 0.36]) {
+      canvas.drawOval(Rect.fromCenter(center: c + Offset(r * dx, -r * 0.10), width: r * 0.17, height: r * 0.26), solid);
+    }
+    final n = c + Offset(0, r * 0.12);
+    canvas.drawPath(
+        Path()
+          ..moveTo(n.dx - r * 0.11, n.dy - r * 0.06)
+          ..lineTo(n.dx + r * 0.11, n.dy - r * 0.06)
+          ..lineTo(n.dx, n.dy + r * 0.07)
+          ..close(),
+        solid);
+    canvas.drawOval(Rect.fromLTRB(n.dx - r * 0.11, n.dy - r * 0.09, n.dx + r * 0.11, n.dy), solid);
+    final mouth = Paint()
+      ..color = ink
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = w * 0.026
+      ..strokeCap = StrokeCap.round;
+    for (final side in [-1, 1]) {
+      final mr = r * 0.11 - w * 0.013;
+      canvas.drawArc(Rect.fromCircle(center: Offset(n.dx + side * r * 0.11, n.dy + r * 0.05), radius: mr), 20 * math.pi / 180, 140 * math.pi / 180, false, mouth);
+    }
+
     if (sparkle) {
-      final sp = Offset(w * 0.86, w * 0.16);
+      final sp = Offset(w * 0.86, w * 0.17);
       final k = w * 0.085;
       final star = Path()
         ..moveTo(sp.dx, sp.dy - k)
@@ -79,19 +106,19 @@ class NexoraMarkPainter extends CustomPainter {
         ..quadraticBezierTo(sp.dx - k * 0.15, sp.dy + k * 0.15, sp.dx - k, sp.dy)
         ..quadraticBezierTo(sp.dx - k * 0.15, sp.dy - k * 0.15, sp.dx, sp.dy - k)
         ..close();
-      canvas.drawPath(star, Paint()..color = ink);
-      canvas.drawCircle(Offset(w * 0.93, w * 0.36), w * 0.018, Paint()..color = ink);
-      canvas.drawCircle(Offset(w * 0.72, w * 0.08), w * 0.014, Paint()..color = ink);
+      canvas.drawPath(star, solid);
+      canvas.drawCircle(Offset(w * 0.93, w * 0.36), w * 0.018, solid);
+      canvas.drawCircle(Offset(w * 0.74, w * 0.07), w * 0.014, solid);
     }
   }
 
   @override
-  bool shouldRepaint(NexoraMarkPainter old) => old.ink != ink || old.fill != fill || old.sparkle != sparkle;
+  bool shouldRepaint(RabbitMarkPainter old) => old.ink != ink || old.fill != fill || old.sparkle != sparkle;
 }
 
 /// Brand mark + wordmark.
-class NexoraLogo extends StatelessWidget {
-  const NexoraLogo({super.key, this.size = 22, this.color, this.showWordmark = true});
+class RabbitLogo extends StatelessWidget {
+  const RabbitLogo({super.key, this.size = 22, this.color, this.showWordmark = true});
   final double size;
   final Color? color;
   final bool showWordmark;
@@ -100,12 +127,12 @@ class NexoraLogo extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = color ?? context.nx.ink;
     return Semantics(
-      label: 'Nexora AI',
+      label: 'Rabbit AI',
       child: Row(mainAxisSize: MainAxisSize.min, children: [
-        NexoraMark(size: size * 1.35, color: c, sparkle: false),
+        RabbitMark(size: size * 1.35, color: c, sparkle: false),
         if (showWordmark) ...[
           SizedBox(width: size * 0.35),
-          Text('Nexora AI', style: TextStyle(color: c, fontSize: size * 0.92, fontWeight: FontWeight.w700, letterSpacing: -0.4)),
+          Text('Rabbit AI', style: TextStyle(color: c, fontSize: size * 0.92, fontWeight: FontWeight.w700, letterSpacing: -0.4)),
         ],
       ]),
     );

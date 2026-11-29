@@ -68,15 +68,15 @@ class DocsScreen extends StatelessWidget {
           const CopyableCode('''POST /knowledge          {title, content}      scope: knowledge:write
 POST /knowledge/upload   multipart file        scope: knowledge:write
 POST /resume/grade       multipart file, jobDescription?, githubUsername?   scope: resume:grade''', label: 'Routes'),
-          h('nexora CLI'),
-          p('A zero-dependency Node 18+ CLI in the cli/ folder of the Nexora repo. GitHub import uses your existing `gh auth token` (or GITHUB_TOKEN), so private repos work without sharing a token with Nexora.'),
+          h('rabbit CLI'),
+          p('A zero-dependency Node 18+ CLI in the cli/ folder of the Rabbit AI repo. GitHub import uses your existing `gh auth token` (or GITHUB_TOKEN), so private repos work without sharing a token with Rabbit AI.'),
           const CopyableCode('''npm i -g ./cli
-nexora login
-nexora chat
-nexora ask "Summarize our deploy steps"
-nexora knowledge push .
-nexora github import owner/repo
-nexora resume grade cv.pdf --job jd.txt --github octocat''', label: 'Terminal'),
+rabbit login
+rabbit chat
+rabbit ask "Summarize our deploy steps"
+rabbit knowledge push .
+rabbit github import owner/repo
+rabbit resume grade cv.pdf --job jd.txt --github octocat''', label: 'Terminal'),
           h('What the agent brings to each request'),
           p('Its instructions, the memories and lessons relevant to the latest user message, matching passages from its knowledge, and up to three approved examples. Your app’s system message is added after the agent’s own instructions. Requests through the API don’t create new memories.'),
           h('Errors'),
@@ -95,8 +95,8 @@ nexora resume grade cv.pdf --job jd.txt --github octocat''', label: 'Terminal'),
           p('My key is rejected. Open Provider keys and press Test. Most failures are a mistyped key, an expired key or no billing on the provider account.'),
           p('My agent ignores a correction. Check the Learning tab: lessons appear there within a few seconds of a thumbs-down with a note. Make sure "Learn from my feedback" is on, and edit the lesson to be more specific if needed.'),
           p('Can I use local models? Yes, through a Custom endpoint that speaks the OpenAI API over HTTPS, such as vLLM or Ollama behind a tunnel. Private and localhost addresses are blocked for security.'),
-          p('Is my data used to train models? Not by Nexora. Providers handle your requests under your agreement with them.'),
-          p('Why did web search return little? DuckDuckGo has no official full-results API. Nexora uses its Instant Answer API plus its lite results page, which can rate-limit servers. Answers still work; they just cite fewer sources.'),
+          p('Is my data used to train models? Not by Rabbit AI. Providers handle your requests under your agreement with them.'),
+          p('Why did web search return little? DuckDuckGo has no official full-results API. Rabbit AI uses its Instant Answer API plus its lite results page, which can rate-limit servers. Answers still work; they just cite fewer sources.'),
           p('What does the free tier include? A daily number of messages on every chat model Groq currently serves, using the server’s Groq key. Add your own Groq key (also free) for your own higher limits.'),
           const SizedBox(height: 48),
         ]),

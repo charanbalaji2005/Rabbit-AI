@@ -146,7 +146,7 @@ class _DotFaceState extends State<DotFace> with SingleTickerProviderStateMixin {
       ),
     );
     return Semantics(
-      label: widget.semanticLabel ?? 'Nexora assistant, ${widget.mood.name}',
+      label: widget.semanticLabel ?? 'Rabbit AI assistant, ${widget.mood.name}',
       image: true,
       child: RepaintBoundary(
         child: widget.followPointer

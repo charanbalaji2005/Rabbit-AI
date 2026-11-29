@@ -218,7 +218,7 @@ class _NavPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const Padding(padding: EdgeInsets.fromLTRB(12, 10, 12, 10), child: NexoraLogo(size: 20)),
+        const Padding(padding: EdgeInsets.fromLTRB(12, 10, 12, 10), child: RabbitLogo(size: 20)),
         for (final (i, item) in [
         _MenuItem(icon: Icons.grid_view_rounded, label: 'Dashboard', selected: location.startsWith('/agents'), onTap: () => onGo('/agents')),
         _MenuItem(icon: Icons.edit_square, label: 'New Chat', selected: location == '/app', onTap: () => onGo('/app?n=${DateTime.now().millisecondsSinceEpoch}')),

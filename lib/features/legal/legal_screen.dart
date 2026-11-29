@@ -15,7 +15,7 @@ const _contact = '[privacy@your-domain.com]';
 const _operator = '[Your company legal name and address]';
 
 const _privacy = <(String, String)>[
-  ('Who we are', 'Nexora AI ("Nexora", "we") is operated by $_operator. This policy explains what we collect when you use the Nexora AI apps, website and API, why, and the choices you have. Contact us at $_contact.'),
+  ('Who we are', 'Rabbit AI ("Rabbit AI", "we") is operated by $_operator. This policy explains what we collect when you use the Rabbit AI apps, website and API, why, and the choices you have. Contact us at $_contact.'),
   ('What we collect', 'Account data: your name, email address, and a password hash (never the password itself), or your Google account identifier if you sign in with Google. '
       'Profile data you choose to add: avatar image, website, country, languages and LinkedIn username. '
       'Workspace data: agents you create, their instructions, knowledge you upload, memories, approved examples, chats, feedback and fine-tuning job records. '
@@ -36,16 +36,16 @@ const _privacy = <(String, String)>[
   ('Retention and deletion', 'We keep your data while your account is active. Deleting a chat, memory, knowledge source or agent removes it from our database. Deleting your account permanently removes your account and all associated workspace data and keys. Backups age out within 30 days.'),
   ('Your rights', 'Depending on where you live (for example under the GDPR, UK GDPR, India’s DPDP Act or US state laws), you may have rights to access, correct, delete or port your data and to object to certain processing. Most of this is available directly in the app; for anything else contact $_contact.'),
   ('Security', 'We use HTTPS everywhere, encrypted secrets, hashed passwords, per-user access checks on every request, and rate limiting. No system is perfectly secure; tell us at $_contact if you find a vulnerability.'),
-  ('Children', 'Nexora AI is not directed to children under 13 (or the minimum age in your country), and we do not knowingly collect their data.'),
+  ('Children', 'Rabbit AI is not directed to children under 13 (or the minimum age in your country), and we do not knowingly collect their data.'),
   ('Changes', 'We will post changes here and update the date above. For material changes we will notify you in the app or by email.'),
 ];
 
 const _terms = <(String, String)>[
-  ('Agreement', 'By creating an account or using Nexora AI you agree to these terms, offered by $_operator. If you use Nexora AI for an organization, you accept them on its behalf.'),
+  ('Agreement', 'By creating an account or using Rabbit AI you agree to these terms, offered by $_operator. If you use Rabbit AI for an organization, you accept them on its behalf.'),
   ('Your account', 'Keep your login secure and tell us about unauthorized use. You are responsible for activity under your account and under any agent API keys you create.'),
-  ('Bring your own keys', 'Nexora AI connects to AI providers using API keys you supply. You are responsible for complying with each provider’s terms and for all charges they bill to your keys, including requests made by your apps through agent API keys and fine-tuning jobs you start.'),
+  ('Bring your own keys', 'Rabbit AI connects to AI providers using API keys you supply. You are responsible for complying with each provider’s terms and for all charges they bill to your keys, including requests made by your apps through agent API keys and fine-tuning jobs you start.'),
   ('Your content', 'You keep ownership of what you put in (instructions, knowledge, chats, feedback) and of what your agents produce for you, subject to the provider’s terms. You grant us a limited license to store, process and transmit your content only to operate the service for you. You confirm you have the rights to the content you upload.'),
-  ('Acceptable use', 'Do not use Nexora AI to break the law, infringe others’ rights, create malware, harass people, generate content that sexualizes minors, attempt to access other users’ data, overload or probe the service, or resell access in ways that violate provider terms. We may suspend accounts or keys that do.'),
+  ('Acceptable use', 'Do not use Rabbit AI to break the law, infringe others’ rights, create malware, harass people, generate content that sexualizes minors, attempt to access other users’ data, overload or probe the service, or resell access in ways that violate provider terms. We may suspend accounts or keys that do.'),
   ('Resume grading', 'You are responsible for having a lawful basis to process candidates’ resumes and for complying with employment and anti-discrimination laws. Do not use grades as the sole basis for hiring decisions.'),
   ('Free tier', 'Free messages are a courtesy with daily limits that we may change or withdraw. Do not automate around the limits.'),
   ('AI output', 'AI responses can be wrong, incomplete or out of date, even when an agent has learned from your feedback. Review important output before relying on it, and do not use it as a substitute for professional legal, medical or financial advice.'),
@@ -81,7 +81,7 @@ class LegalScreen extends ConsumerWidget {
                   onPressed: () => context.canPop() ? context.pop() : context.go(signedIn ? '/app' : '/welcome'),
                 ),
                 const Spacer(),
-                const NexoraLogo(size: 18),
+                const RabbitLogo(size: 18),
               ]),
               const SizedBox(height: 24),
               Text(title, style: const TextStyle(fontSize: 40, fontWeight: FontWeight.w700, letterSpacing: -1.2)),

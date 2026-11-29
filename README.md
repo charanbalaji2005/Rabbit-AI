@@ -1,4 +1,4 @@
-# Nexora AI — Flutter app
+# Rabbit AI — Flutter app
 
 See the root README for setup. Key folders:
 

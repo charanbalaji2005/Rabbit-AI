@@ -306,7 +306,7 @@ class _WorkspaceTab extends ConsumerWidget {
         contentPadding: EdgeInsets.zero,
         leading: const Icon(Icons.psychology_alt_outlined),
         title: const Text('Memory'),
-        subtitle: const Text('What Nexora remembers about you'),
+        subtitle: const Text('What Rabbit AI remembers about you'),
         trailing: const Icon(Icons.chevron_right_rounded),
         onTap: () => context.go('/memory'),
       ),

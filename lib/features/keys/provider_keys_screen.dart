@@ -71,7 +71,7 @@ class ProviderKeysScreen extends ConsumerWidget {
               Expanded(
                 child: Text(
                   'Keys are encrypted with AES-256-GCM before they’re stored, tied to your account, and only decrypted on the server for the moment a request is sent. '
-                  'They’re never shown again in full, logged, or sent to anyone but that provider. Anyone who can use your Nexora account or your agent API keys can spend on these keys, so revoke anything you don’t recognize.',
+                  'They’re never shown again in full, logged, or sent to anyone but that provider. Anyone who can use your Rabbit AI account or your agent API keys can spend on these keys, so revoke anything you don’t recognize.',
                   style: TextStyle(color: nx.muted, height: 1.5),
                 ),
               ),
@@ -112,7 +112,7 @@ class ProviderKeysScreen extends ConsumerWidget {
                   const SizedBox(width: 14),
                   Expanded(
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      const Text('Nexora Open Models', style: TextStyle(fontWeight: FontWeight.w600)),
+                      const Text('Rabbit Open Models', style: TextStyle(fontWeight: FontWeight.w600)),
                       Text(openModels ? 'Available. Open models hosted on Cloudflare Workers AI; no key needed.' : 'Not enabled on this server.',
                           style: TextStyle(color: nx.muted, fontSize: 13)),
                     ]),

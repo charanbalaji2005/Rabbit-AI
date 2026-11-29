@@ -97,9 +97,9 @@ class ApiClient {
     try {
       res = await http.Response.fromStream(await _http.send(req).timeout(timeout));
     } on TimeoutException {
-      throw ApiException(0, 'Nexora took too long to respond. Try again.');
+      throw ApiException(0, 'Rabbit AI took too long to respond. Try again.');
     } catch (_) {
-      throw ApiException(0, 'Can’t reach Nexora. Check your connection and try again.');
+      throw ApiException(0, 'Can’t reach Rabbit AI. Check your connection and try again.');
     }
     return (_decode(res), res.headers);
   }
@@ -126,7 +126,7 @@ class ApiClient {
     } on TimeoutException {
       throw ApiException(0, 'The upload took too long. Try a smaller file.');
     } catch (_) {
-      throw ApiException(0, 'Can’t reach Nexora. Check your connection and try again.');
+      throw ApiException(0, 'Can’t reach Rabbit AI. Check your connection and try again.');
     }
     return _decode(res);
   }
@@ -211,7 +211,7 @@ class ApiClient {
     } on http.ClientException {
       rethrow;
     } catch (_) {
-      throw ApiException(0, 'Can’t reach Nexora. Check your connection and try again.');
+      throw ApiException(0, 'Can’t reach Rabbit AI. Check your connection and try again.');
     }
     if (res.statusCode >= 400) {
       _decode(await http.Response.fromStream(res));

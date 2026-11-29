@@ -1,7 +1,8 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
-/// Nexora design tokens. Light theme mirrors the reference: soft white canvas,
+/// Rabbit AI design tokens. Light theme mirrors the reference: soft white canvas,
 /// black type, hairline borders, iridescent pink→lavender→blue accents.
 @immutable
 class NxColors extends ThemeExtension<NxColors> {
@@ -23,7 +24,7 @@ class NxColors extends ThemeExtension<NxColors> {
 
   final Color bg, surface, raised, border, borderStrong, ink, muted, faint, inverse, onInverse, danger, success, faceFeature;
 
-  // Brand palette: Space Obsidian, Nexora Indigo, Aurora Purple, Teal Mint, Free Emerald, Warm Off-White.
+  // Brand palette: Space Obsidian, Rabbit Indigo, Aurora Purple, Teal Mint, Free Emerald, Warm Off-White.
   static const obsidian = Color(0xFF121214);
   static const indigo = Color(0xFF6366F1);
   static const purple = Color(0xFFA855F7);

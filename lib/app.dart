@@ -6,12 +6,12 @@ import 'core/theme.dart';
 import 'features/profile/profile_repository.dart';
 import 'widgets/glass.dart';
 
-class NexoraApp extends ConsumerWidget {
-  const NexoraApp({super.key});
+class RabbitApp extends ConsumerWidget {
+  const RabbitApp({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) => MaterialApp.router(
-        title: 'Nexora AI',
+        title: 'Rabbit AI',
         debugShowCheckedModeBanner: false,
         theme: NxTheme.light(),
         darkTheme: NxTheme.dark(),

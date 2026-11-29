@@ -5,5 +5,5 @@ import 'app.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  runApp(const ProviderScope(child: NexoraApp()));
+  runApp(const ProviderScope(child: RabbitApp()));
 }

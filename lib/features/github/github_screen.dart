@@ -176,7 +176,7 @@ class _GithubScreenState extends ConsumerState<GithubScreen> {
           const SizedBox(height: 20),
           Text('From the terminal', style: context.text.titleMedium),
           const SizedBox(height: 8),
-          const CopyableCode('npm i -g ./cli          # from the Nexora repo\nnexora login            # base URL + an agent key with “Teach”\nnexora github import owner/repo   # uses `gh auth token`\nnexora knowledge push .           # teach from a local repo', label: 'nexora CLI'),
+          const CopyableCode('npm i -g ./cli          # from the Rabbit AI repo\nnexora login            # base URL + an agent key with “Teach”\nnexora github import owner/repo   # uses `gh auth token`\nnexora knowledge push .           # teach from a local repo', label: 'rabbit CLI'),
           const SizedBox(height: 8),
           TextButton(onPressed: () => context.go('/docs'), child: const Text('Full CLI and API docs')),
           const SizedBox(height: 40),

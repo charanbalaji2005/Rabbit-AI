@@ -19,7 +19,7 @@ class _Mem {
       j['enabled'] as bool, j['pinned'] as bool, parseDate(j['updatedAt']));
 }
 
-/// Personal memory (stored in your Neon database): what Nexora knows about you across chats.
+/// Personal memory (stored in your Neon database): what Rabbit AI knows about you across chats.
 class MemoryScreen extends ConsumerStatefulWidget {
   const MemoryScreen({super.key});
   @override
@@ -84,7 +84,7 @@ class _MemoryScreenState extends ConsumerState<MemoryScreen> {
     return SingleChildScrollView(
       child: PageBody(
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          PageTitle('Memory', subtitle: 'What Nexora remembers about you across chats, saved in your account’s Neon database. You control all of it.', onBack: () => context.canPop() ? context.pop() : context.go('/profile')),
+          PageTitle('Memory', subtitle: 'What Rabbit AI remembers about you across chats, saved in your account’s Neon database. You control all of it.', onBack: () => context.canPop() ? context.pop() : context.go('/profile')),
           FutureBuilder<(List<_Mem>, bool, bool)>(
             future: _data,
             builder: (context, snap) {
@@ -155,7 +155,7 @@ class _MemoryScreenState extends ConsumerState<MemoryScreen> {
                     const Spacer(),
                     TextButton(
                       onPressed: () async {
-                        if (await confirmDialog(context, title: 'Clear all memory?', message: 'Deletes everything Nexora remembers about you. Agent memories are kept.', confirmLabel: 'Clear all', destructive: true)) {
+                        if (await confirmDialog(context, title: 'Clear all memory?', message: 'Deletes everything Rabbit AI remembers about you. Agent memories are kept.', confirmLabel: 'Clear all', destructive: true)) {
                           await _run(() => _api.delete('/v1/memory'), 'Memory cleared.');
                         }
                       },

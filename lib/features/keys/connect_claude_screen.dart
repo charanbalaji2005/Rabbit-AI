@@ -179,11 +179,11 @@ class _ConnectClaudeScreenState extends ConsumerState<ConnectClaudeScreen> {
       child: PageBody(
         maxWidth: 680,
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          PageTitle('Connect Claude', subtitle: 'Use Claude models in Nexora with your Anthropic API key.', onBack: () => context.canPop() ? context.pop() : context.go('/keys')),
+          PageTitle('Connect Claude', subtitle: 'Use Claude models in Rabbit AI with your Anthropic API key.', onBack: () => context.canPop() ? context.pop() : context.go('/keys')),
           Reveal(
             child: Center(
               child: Row(mainAxisSize: MainAxisSize.min, children: [
-                const NexoraMark(size: 64),
+                const RabbitMark(size: 64),
                 const SizedBox(width: 12),
                 _LinkDots(active: _connected),
                 const SizedBox(width: 12),
@@ -241,9 +241,9 @@ class _ConnectClaudeScreenState extends ConsumerState<ConnectClaudeScreen> {
                 height: 46,
                 child: const Row(mainAxisSize: MainAxisSize.min, children: [Icon(Icons.open_in_new_rounded, size: 18), SizedBox(width: 8), Text('Open Anthropic Console')]),
               )),
-          step(1, 'Create an API key', 'In API Keys, choose Create Key, name it “Nexora”, and copy it. It starts with sk-ant- and is shown only once.',
+          step(1, 'Create an API key', 'In API Keys, choose Create Key, name it “Rabbit AI”, and copy it. It starts with sk-ant- and is shown only once.',
               _step == 1 ? TextButton(onPressed: () => setState(() => _step = 2), child: const Text('I’ve copied my key')) : null),
-          step(2, 'Paste and verify', 'Nexora checks the key with Anthropic before saving it.',
+          step(2, 'Paste and verify', 'Rabbit AI checks the key with Anthropic before saving it.',
               (_step == 2 || !_connected)
                   ? Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       TextField(
