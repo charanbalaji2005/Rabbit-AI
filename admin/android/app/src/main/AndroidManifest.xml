@@ -1,6 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Release builds need this to reach the Rabbit AI API (debug builds add it automatically). -->
+    <uses-permission android:name="android.permission.INTERNET" />
     <application
-        android:label="rabbit_admin"
+        android:label="Rabbit Admin"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity
