@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -30,46 +31,109 @@ class AuthModeToggle extends StatelessWidget {
       );
 }
 
-class GoogleAuthButton extends ConsumerStatefulWidget {
-  const GoogleAuthButton({super.key, this.onError});
+enum _Social { google, github }
+
+/// Side-by-side [ Google | GitHub ] sign-in buttons. Only one provider runs at a time.
+class SocialAuthButtons extends ConsumerStatefulWidget {
+  const SocialAuthButtons({super.key, this.onError, this.dense = false});
   final ValueChanged<String?>? onError;
+  final bool dense;
   @override
-  ConsumerState<GoogleAuthButton> createState() => _GoogleAuthButtonState();
+  ConsumerState<SocialAuthButtons> createState() => _SocialAuthButtonsState();
 }
 
-class _GoogleAuthButtonState extends ConsumerState<GoogleAuthButton> {
-  bool _loading = false;
+class _SocialAuthButtonsState extends ConsumerState<SocialAuthButtons> {
+  _Social? _loading;
 
-  Future<void> _go() async {
-    setState(() => _loading = true);
+  Future<void> _go(_Social p) async {
+    setState(() => _loading = p);
     widget.onError?.call(null);
+    final auth = ref.read(authControllerProvider.notifier);
     try {
-      await ref.read(authControllerProvider.notifier).google();
+      await (p == _Social.google ? auth.google() : auth.github());
     } on AuthCancelled {
-      // User closed the Google sheet: no error.
+      // User closed the sign-in sheet or browser tab: no error.
     } catch (e) {
       widget.onError?.call(errorText(e));
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted) setState(() => _loading = null);
     }
+  }
+
+  Widget _button(_Social p, Widget logo, String label) {
+    final nx = context.nx;
+    final busy = _loading == p;
+    return Expanded(
+      child: SizedBox(
+        height: widget.dense ? 46 : 50,
+        child: OutlinedButton(
+          onPressed: _loading == null ? () => _go(p) : null,
+          style: OutlinedButton.styleFrom(
+            backgroundColor: Colors.white,
+            foregroundColor: Colors.black,
+            disabledForegroundColor: Colors.black54,
+            side: BorderSide(color: nx.border),
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+          ),
+          child: busy
+              ? const SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2.2, color: Colors.black))
+              : Row(mainAxisSize: MainAxisSize.min, children: [
+                  logo,
+                  const SizedBox(width: 10),
+                  Flexible(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600))),
+                ]),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => Row(children: [
+        _button(_Social.google, const GoogleLogo(size: 20), 'Google'),
+        SizedBox(width: widget.dense ? 10 : 12),
+        _button(_Social.github, const GitHubLogo(size: 20), 'GitHub'),
+      ]);
+}
+
+/// "By creating an account you agree to the Terms and Privacy Policy." as one centred,
+/// naturally wrapping paragraph with inline tappable links.
+class _AgreementText extends StatefulWidget {
+  const _AgreementText();
+  @override
+  State<_AgreementText> createState() => _AgreementTextState();
+}
+
+class _AgreementTextState extends State<_AgreementText> {
+  late final _terms = TapGestureRecognizer()..onTap = () => context.push('/terms');
+  late final _privacy = TapGestureRecognizer()..onTap = () => context.push('/privacy');
+
+  @override
+  void dispose() {
+    _terms.dispose();
+    _privacy.dispose();
+    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final nx = context.nx;
+    final link = TextStyle(
+      color: nx.ink,
+      fontWeight: FontWeight.w600,
+      decoration: TextDecoration.underline,
+      decorationColor: nx.ink.withValues(alpha: 0.35),
+    );
     return SizedBox(
-      height: 50,
       width: double.infinity,
-      child: OutlinedButton(
-        onPressed: _loading ? null : _go,
-        style: OutlinedButton.styleFrom(backgroundColor: Colors.white, foregroundColor: Colors.black, side: BorderSide(color: nx.border)),
-        child: _loading
-            ? const SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2.2, color: Colors.black))
-            : const Row(mainAxisSize: MainAxisSize.min, children: [
-                GoogleLogo(size: 20),
-                SizedBox(width: 10),
-                Text('Continue with Google', style: TextStyle(fontWeight: FontWeight.w600)),
-              ]),
+      child: Text.rich(
+        TextSpan(style: TextStyle(fontSize: 12, height: 1.5, color: nx.muted), children: [
+          const TextSpan(text: 'By creating an account you agree to the '),
+          TextSpan(text: 'Terms', style: link, recognizer: _terms, mouseCursor: SystemMouseCursors.click),
+          const TextSpan(text: ' and '),
+          TextSpan(text: 'Privacy Policy', style: link, recognizer: _privacy, mouseCursor: SystemMouseCursors.click),
+          const TextSpan(text: '.'),
+        ]),
+        textAlign: TextAlign.center,
       ),
     );
   }
@@ -133,6 +197,8 @@ class _LoginFormState extends ConsumerState<LoginForm> {
     });
     try {
       await ref.read(authControllerProvider.notifier).signIn(_email.text, _password.text);
+    } on VerificationRequired catch (v) {
+      if (mounted) context.go('/verify?email=${Uri.encodeComponent(v.email)}');
     } catch (e) {
       setState(() => _error = errorText(e));
     } finally {
@@ -179,7 +245,7 @@ class _LoginFormState extends ConsumerState<LoginForm> {
           ),
           LoadingButton(label: 'Log In', loading: _loading, onPressed: _submit, height: widget.dense ? 46 : 50),
           const OrDivider(),
-          GoogleAuthButton(onError: (m) => setState(() => _error = m)),
+          SocialAuthButtons(dense: widget.dense, onError: (m) => setState(() => _error = m)),
         ])),
       ),
     );
@@ -218,6 +284,8 @@ class _RegisterFormState extends ConsumerState<RegisterForm> {
     });
     try {
       await ref.read(authControllerProvider.notifier).register(_name.text, _email.text, _password.text);
+    } on VerificationRequired catch (v) {
+      if (mounted) context.go('/verify?email=${Uri.encodeComponent(v.email)}');
     } catch (e) {
       setState(() => _error = errorText(e));
     } finally {
@@ -228,7 +296,6 @@ class _RegisterFormState extends ConsumerState<RegisterForm> {
   @override
   Widget build(BuildContext context) {
     final gap = SizedBox(height: widget.dense ? 10 : 14);
-    final nx = context.nx;
     return Form(
       key: _form,
       child: AutofillGroup(
@@ -279,15 +346,9 @@ class _RegisterFormState extends ConsumerState<RegisterForm> {
           SizedBox(height: widget.dense ? 14 : 18),
           LoadingButton(label: 'Create Account', loading: _loading, onPressed: _submit, height: widget.dense ? 46 : 50),
           const OrDivider(),
-          GoogleAuthButton(onError: (m) => setState(() => _error = m)),
-          const SizedBox(height: 12),
-          Wrap(alignment: WrapAlignment.center, crossAxisAlignment: WrapCrossAlignment.center, children: [
-            Text('By creating an account you agree to the ', style: TextStyle(fontSize: 12, color: nx.muted)),
-            HoverLink('Terms', underline: true, onTap: () => context.push('/terms'), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
-            Text(' and ', style: TextStyle(fontSize: 12, color: nx.muted)),
-            HoverLink('Privacy Policy', underline: true, onTap: () => context.push('/privacy'), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
-            Text('.', style: TextStyle(fontSize: 12, color: nx.muted)),
-          ]),
+          SocialAuthButtons(dense: widget.dense, onError: (m) => setState(() => _error = m)),
+          SizedBox(height: widget.dense ? 12 : 16),
+          const _AgreementText(),
         ])),
       ),
     );

@@ -1,8 +1,13 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:math';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_web_auth_2/flutter_web_auth_2.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 
 import '../../core/api_client.dart';
@@ -30,6 +35,12 @@ class AuthUser {
 }
 
 class AuthCancelled implements Exception {}
+
+/// Email + password accounts must confirm a 6-digit code sent to their inbox before signing in.
+class VerificationRequired implements Exception {
+  VerificationRequired(this.email);
+  final String email;
+}
 
 /// Talks to Better Auth on the Worker. The bearer plugin returns the session token in
 /// the `set-auth-token` header; the app stores it in secure storage.
@@ -70,16 +81,33 @@ class AuthRepository {
   }
 
   Future<AuthUser> signInWithEmail(String email, String password) async {
-    final (data, headers) = await _api.requestWithHeaders('POST', '/api/auth/sign-in/email',
-        body: {'email': email.trim(), 'password': password});
-    return _complete(data, headers);
+    try {
+      final (data, headers) = await _api.requestWithHeaders('POST', '/api/auth/sign-in/email',
+          body: {'email': email.trim(), 'password': password});
+      return await _complete(data, headers);
+    } on ApiException catch (e) {
+      // The server has just emailed a fresh code; continue on the verification screen.
+      if (e.code == 'EMAIL_NOT_VERIFIED') throw VerificationRequired(email.trim().toLowerCase());
+      rethrow;
+    }
   }
 
+  /// Creates the account. No session yet: the server emails a code, confirmed with [verifyEmail].
   Future<AuthUser> register(String name, String email, String password) async {
     final (data, headers) = await _api.requestWithHeaders('POST', '/api/auth/sign-up/email',
         body: {'name': name.trim(), 'email': email.trim(), 'password': password});
+    final token = headers['set-auth-token'] ?? (data is Map ? data['token'] as String? : null);
+    if (token == null) throw VerificationRequired(email.trim().toLowerCase());
     return _complete(data, headers);
   }
+
+  /// Confirms the emailed code; the server signs the user in and sends the welcome email.
+  Future<AuthUser> verifyEmail(String email, String code) async {
+    final (data, headers) = await _api.requestWithHeaders('POST', '/api/auth/email-otp/verify-email', body: {'email': email, 'otp': code});
+    return _complete(data, headers);
+  }
+
+  Future<void> resendCode(String email) => _api.post('/api/auth/email-otp/send-verification-otp', {'email': email, 'type': 'email-verification'});
 
   Future<AuthUser> signInWithGoogle() async {
     final GoogleSignInAccount? account;
@@ -99,6 +127,49 @@ class AuthRepository {
       'idToken': {'token': idToken, if (auth.accessToken != null) 'accessToken': auth.accessToken},
     });
     return _complete(data, headers);
+  }
+
+  /// GitHub has no native SDK flow: open the backend's OAuth bridge in a browser tab, get a
+  /// one-time code back on rabbitai://auth, and redeem it with the PKCE verifier.
+  Future<AuthUser> signInWithGithub() async {
+    final mobile = !kIsWeb && (defaultTargetPlatform == TargetPlatform.android || defaultTargetPlatform == TargetPlatform.iOS);
+    if (!mobile) throw ApiException(0, 'GitHub sign-in is available in the Android and iOS apps.');
+
+    final rnd = Random.secure();
+    final verifier = base64Url.encode(List<int>.generate(48, (_) => rnd.nextInt(256))).replaceAll('=', '');
+    final challenge = base64Url.encode(sha256.convert(utf8.encode(verifier)).bytes).replaceAll('=', '');
+
+    final String result;
+    try {
+      result = await FlutterWebAuth2.authenticate(
+        url: _api.uri('/auth/mobile/github', {'challenge': challenge}).toString(),
+        callbackUrlScheme: 'rabbitai',
+      );
+    } on PlatformException catch (e) {
+      if (e.code == 'CANCELED') throw AuthCancelled();
+      throw ApiException(0, 'GitHub sign-in couldn’t start. Try again.');
+    }
+
+    final params = Uri.parse(result).queryParameters;
+    final error = params['error'];
+    if (error != null) {
+      throw ApiException(0, switch (error) {
+        'not_configured' => 'GitHub sign-in isn’t set up on the server yet.',
+        'access_denied' => 'GitHub sign-in was cancelled.',
+        'email_not_found' => 'Your GitHub account has no verified email. Add one on GitHub and try again.',
+        _ => 'GitHub sign-in didn’t finish. Try again.',
+      });
+    }
+    final code = params['code'];
+    if (code == null || code.isEmpty) throw ApiException(0, 'GitHub sign-in didn’t finish. Try again.');
+
+    final data = await _api.post('/auth/mobile/exchange', {'code': code, 'verifier': verifier});
+    final token = data is Map ? data['token'] as String? : null;
+    if (token == null) throw ApiException(500, 'Sign-in worked, but no session came back. Try again.');
+    await _api.setToken(token);
+    final user = await restore();
+    if (user == null) throw ApiException(500, 'Couldn’t load your account. Try again.');
+    return user;
   }
 
   Future<void> requestPasswordReset(String email) async {
@@ -151,6 +222,8 @@ class AuthController extends AsyncNotifier<AuthUser?> {
   Future<void> register(String name, String email, String password) async =>
       state = AsyncData(await _repo.register(name, email, password));
   Future<void> google() async => state = AsyncData(await _repo.signInWithGoogle());
+  Future<void> github() async => state = AsyncData(await _repo.signInWithGithub());
+  Future<void> verifyEmail(String email, String code) async => state = AsyncData(await _repo.verifyEmail(email, code));
 
   Future<void> signOut() async {
     await _repo.signOut();

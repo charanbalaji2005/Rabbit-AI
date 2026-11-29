@@ -11,7 +11,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "db:generate": "drizzle-kit generate",
-    "db:migrate": "tsx src/migrate.ts"
+    "db:migrate": "tsx src/migrate.ts",
+    "admin:setup": "tsx src/admin-setup.ts"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.11",

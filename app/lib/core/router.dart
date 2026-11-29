@@ -8,7 +8,9 @@ import '../features/auth/auth_forms.dart';
 import '../features/auth/auth_repository.dart';
 import '../features/auth/get_started_screen.dart';
 import '../features/auth/unified_auth_screen.dart';
+import '../features/auth/verify_email_screen.dart';
 import '../features/chat/chat_screen.dart';
+import '../features/share/shared_chat_screen.dart';
 import '../features/docs/docs_screen.dart';
 import '../features/github/github_screen.dart';
 import '../features/keys/connect_claude_screen.dart';
@@ -33,7 +35,25 @@ CustomTransitionPage<void> _fade(GoRouterState state, Widget child) => CustomTra
       transitionsBuilder: liquidTransition,
     );
 
-const _public = {'/welcome', '/auth', '/privacy', '/terms'};
+const _public = {'/welcome', '/auth', '/verify', '/privacy', '/terms'};
+
+/// Shared chats (`/s/<token>`) open without an account, from https links (App Links) or `rabbitai://open/s/<token>`.
+bool _isPublic(String loc) => _public.contains(loc) || loc.startsWith('/s/');
+
+/// A deep link that arrived before sign-in finished (or that needs an account): opened right after.
+String? _pendingLocation;
+
+/// Remember where to go once the user has signed in (e.g. "Continue this chat" from a shared link).
+void openAfterSignIn(String location) => _pendingLocation = location;
+
+String? _takePending({required bool signedIn}) {
+  final p = _pendingLocation;
+  if (p == null) return null;
+  // Signed-out users may only be sent to public pages.
+  if (!signedIn && !_isPublic(Uri.parse(p).path)) return null;
+  _pendingLocation = null;
+  return p;
+}
 
 final routerProvider = Provider<GoRouter>((ref) {
   final refresh = ValueNotifier<int>(0);
@@ -46,11 +66,15 @@ final routerProvider = Provider<GoRouter>((ref) {
     redirect: (context, state) {
       final auth = ref.read(authControllerProvider);
       final loc = state.matchedLocation;
-      if (auth.isLoading || auth.hasError) return loc == '/splash' ? null : '/splash';
+      if (auth.isLoading || auth.hasError) {
+        // Keep a cold-start deep link (e.g. a shared chat) instead of losing it to the splash screen.
+        if (loc != '/splash' && loc.startsWith('/s/')) _pendingLocation = state.uri.toString();
+        return loc == '/splash' ? null : '/splash';
+      }
       final signedIn = auth.valueOrNull != null;
-      if (loc == '/splash') return signedIn ? '/app' : '/welcome';
-      if (!signedIn && !_public.contains(loc)) return '/welcome';
-      if (signedIn && (loc == '/welcome' || loc == '/auth')) return '/app';
+      if (loc == '/splash') return _takePending(signedIn: signedIn) ?? (signedIn ? '/app' : '/welcome');
+      if (!signedIn && !_isPublic(loc)) return '/welcome';
+      if (signedIn && (loc == '/welcome' || loc == '/auth' || loc == '/verify')) return _takePending(signedIn: true) ?? '/app';
       return null;
     },
     routes: [
@@ -63,6 +87,8 @@ final routerProvider = Provider<GoRouter>((ref) {
           UnifiedAuthScreen(initialMode: s.uri.queryParameters['mode'] == 'register' ? AuthMode.register : AuthMode.login),
         ),
       ),
+      GoRoute(path: '/verify', pageBuilder: (_, s) => _fade(s, VerifyEmailScreen(email: s.uri.queryParameters['email'] ?? ''))),
+      GoRoute(path: '/s/:token', pageBuilder: (_, s) => _fade(s, SharedChatScreen(token: s.pathParameters['token'] ?? ''))),
       GoRoute(path: '/privacy', pageBuilder: (_, s) => _fade(s, const LegalScreen(kind: LegalKind.privacy))),
       GoRoute(path: '/terms', pageBuilder: (_, s) => _fade(s, const LegalScreen(kind: LegalKind.terms))),
       ShellRoute(

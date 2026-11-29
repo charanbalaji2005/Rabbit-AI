@@ -32,8 +32,9 @@ const patchBody = z.object({
   country: z.string().max(80).nullable().optional(),
   languages: z.array(z.string().max(40)).max(10).optional(),
   linkedin: z.string().trim().regex(/^[A-Za-z0-9-_%]{0,100}$/, "Use just your LinkedIn username").optional(),
-  // Small avatar stored inline (≤ 200 KB data URI); larger files belong in object storage such as R2.
-  avatarData: z.string().max(200_000).regex(/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/).nullable().optional(),
+  // Small avatar stored inline (≤ 200 KB data URI), or a built-in 3D agent avatar as
+  // "agent:<style>:<palette>" (rendered by the app). Larger files belong in object storage.
+  avatarData: z.string().max(200_000).regex(/^(data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+|agent:[a-z]{2,16}:[a-z]{2,16})$/).nullable().optional(),
   preferences: z.record(z.string(), z.unknown()).optional(),
 });
 

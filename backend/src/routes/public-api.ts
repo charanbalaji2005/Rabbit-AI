@@ -3,7 +3,7 @@ import { and, count, eq, gt, isNull, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { createMiddleware } from "hono/factory";
 import { z } from "zod";
-import { agentApiKeys, agents, usageLogs, type ApiKeySettings } from "../db/schema";
+import { agentApiKeys, agents, usageLogs, user, type ApiKeySettings } from "../db/schema";
 import type { AppEnv } from "../env";
 import { sha256Hex } from "../lib/crypto";
 import { HttpError } from "../lib/errors";
@@ -17,6 +17,7 @@ import { ingest } from "../services/rag";
 import { gradeResume } from "../services/resume";
 import { safeErrorMessage, sseChannel } from "../services/stream";
 import { webSearch } from "../services/websearch";
+import { getSettings } from "../services/settings";
 
 interface KeyCtx {
   id: string;
@@ -38,11 +39,15 @@ const apiKeyAuth = createMiddleware<PublicEnv>(async (c, next) => {
   const token = c.req.header("authorization")?.replace(/^Bearer\s+/i, "").trim();
   if (!token?.startsWith("nx_live_")) return c.json(err("Missing or malformed API key"), 401);
   const db = c.get("db");
-  const [row] = await db.select({ key: agentApiKeys, agent: agents }).from(agentApiKeys)
+  const [row] = await db.select({ key: agentApiKeys, agent: agents, ownerBanned: user.banned }).from(agentApiKeys)
     .innerJoin(agents, eq(agents.id, agentApiKeys.agentId))
+    .innerJoin(user, eq(user.id, agents.userId))
     .where(and(eq(agentApiKeys.keyHash, await sha256Hex(token)), isNull(agentApiKeys.revokedAt))).limit(1);
   if (!row) return c.json(err("Invalid or revoked API key"), 401);
   if (row.key.expiresAt && row.key.expiresAt < new Date()) return c.json(err("This API key has expired"), 401);
+  if (row.ownerBanned) return c.json(err("This API key's account is suspended", "permission_error"), 403);
+  const appSettings = await getSettings(db);
+  if (appSettings.maintenanceMode) return c.json(err(appSettings.maintenanceMessage, "service_unavailable"), 503);
   const s = row.key.settings ?? {};
   const origin = c.req.header("origin");
   if (origin && s.allowedOrigins?.length && !s.allowedOrigins.includes(origin)) {

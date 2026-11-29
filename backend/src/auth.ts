@@ -1,10 +1,11 @@
-import { betterAuth } from "better-auth";
+import { betterAuth, type BetterAuthOptions } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
-import { bearer } from "better-auth/plugins";
+import { bearer, emailOTP } from "better-auth/plugins";
 import type { DB } from "./db/client";
 import { account, session, user, verification } from "./db/schema";
 import type { Env } from "./env";
-import { sendEmail } from "./lib/email";
+import { sendMail } from "./lib/email";
+import { otpEmail, resetPasswordEmail, welcomeEmail } from "./lib/email-templates";
 
 export function allowedOrigins(env: Env): string[] {
   return env.ALLOWED_ORIGINS.split(",").map((o) => o.trim()).filter(Boolean);
@@ -16,30 +17,81 @@ export function allowedOrigins(env: Env): string[] {
  */
 export function createAuth(env: Env, db: DB) {
   return betterAuth({
+    ...authOptions(env),
+    database: drizzleAdapter(db, { provider: "pg", schema: { user, session, account, verification } }),
+  });
+}
+
+/** Everything except the database, so tests can run the real config on an in-memory adapter. */
+export function authOptions(env: Env) {
+  return {
     appName: "Rabbit AI",
     secret: env.BETTER_AUTH_SECRET,
     baseURL: env.BETTER_AUTH_URL,
     basePath: "/api/auth",
-    database: drizzleAdapter(db, { provider: "pg", schema: { user, session, account, verification } }),
     trustedOrigins: [...allowedOrigins(env), env.BETTER_AUTH_URL],
     emailAndPassword: {
       enabled: true,
       minPasswordLength: 8,
       maxPasswordLength: 128,
       autoSignIn: true,
+      // Email + password accounts must confirm a 6-digit code before they get a session.
+      requireEmailVerification: true,
       sendResetPassword: async ({ user: u, url }) => {
-        await sendEmail(env, u.email, "Reset your Rabbit AI password",
-          `<p>Hi ${escapeHtml(u.name)},</p><p>Use this link to choose a new password. It expires in one hour.</p><p><a href="${url}">Reset password</a></p><p>If you didn't ask for this, you can ignore this email.</p>`);
+        const m = resetPasswordEmail(u.name, url);
+        await sendMail(env, { to: u.email, ...m, tags: [{ name: "type", value: "password_reset" }] });
       },
     },
-    socialProviders: env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET
-      ? { google: { clientId: env.GOOGLE_CLIENT_ID, clientSecret: env.GOOGLE_CLIENT_SECRET } }
-      : {},
-    account: { accountLinking: { enabled: true, trustedProviders: ["google"] } },
+    emailVerification: {
+      sendOnSignUp: true,
+      // Existing unverified accounts get a fresh code when they try to sign in.
+      sendOnSignIn: true,
+      // Verifying the code signs the user in, so sign-up continues straight into the app.
+      autoSignInAfterVerification: true,
+      afterEmailVerification: async (u) => {
+        await sendWelcome(env, u);
+      },
+    },
+    databaseHooks: {
+      user: {
+        create: {
+          // Google accounts arrive already verified, so they skip the code and get welcomed now.
+          after: async (u) => {
+            if (u.emailVerified) await sendWelcome(env, u);
+          },
+        },
+      },
+    },
+    socialProviders: {
+      ...(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET
+        ? { google: { clientId: env.GOOGLE_CLIENT_ID, clientSecret: env.GOOGLE_CLIENT_SECRET } }
+        : {}),
+      // GitHub uses the browser flow in routes/mobile-oauth.ts (callback: /api/auth/callback/github).
+      ...(env.GITHUB_CLIENT_ID && env.GITHUB_CLIENT_SECRET
+        ? { github: { clientId: env.GITHUB_CLIENT_ID, clientSecret: env.GITHUB_CLIENT_SECRET } }
+        : {}),
+    },
+    account: { accountLinking: { enabled: true, trustedProviders: ["google", "github"] } },
     session: { expiresIn: 60 * 60 * 24 * 30, updateAge: 60 * 60 * 24 },
     rateLimit: { enabled: true, window: 60, max: 30 },
-    plugins: [bearer()],
-  });
+    plugins: [
+      bearer(),
+      emailOTP({
+        otpLength: 6,
+        expiresIn: 600,
+        allowedAttempts: 5,
+        storeOTP: "hashed",
+        // Replaces Better Auth's link-based verification with a code, on sign-up and sign-in.
+        overrideDefaultEmailVerification: true,
+        disableSignUp: true,
+        rateLimit: { window: 60, max: 3 },
+        sendVerificationOTP: async ({ email, otp, type }) => {
+          const m = otpEmail(otp, type);
+          await sendMail(env, { to: email, ...m, tags: [{ name: "type", value: `otp_${type.replace(/-/g, "_")}` }] });
+        },
+      }),
+    ],
+  } satisfies Omit<BetterAuthOptions, "database">;
 }
 
 export function escapeHtml(s: string): string {
@@ -67,4 +119,14 @@ main{background:#fff;border:1px solid #e7e5e4;border-radius:24px;padding:32px;ma
 h1{font-size:22px;margin:0 0 16px}input{display:block;width:100%;box-sizing:border-box;margin:0 0 12px;padding:14px 16px;border:1px solid #d6d3d1;border-radius:999px;font-size:15px}
 button{width:100%;padding:14px;border:0;border-radius:999px;background:#000;color:#fff;font-size:15px;cursor:pointer}p{color:#57534e}</style></head>
 <body><main>${body}</main></body></html>`;
+}
+
+/** Welcome email. Never blocks sign-up: a delivery problem is logged, not shown to the user. */
+async function sendWelcome(env: Env, u: { id: string; name: string; email: string }) {
+  try {
+    const m = welcomeEmail(u.name, env.APP_URL);
+    await sendMail(env, { to: u.email, ...m, tags: [{ name: "type", value: "welcome" }] }, `welcome-${u.id}`);
+  } catch (e) {
+    console.error("welcome email failed", e instanceof Error ? e.message : e);
+  }
 }

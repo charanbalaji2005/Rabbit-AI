@@ -7,6 +7,8 @@ BETTER_AUTH_SECRET=replace-with-openssl-rand-base64-32
 KEY_ENCRYPTION_SECRET=replace-with-openssl-rand-base64-32
 GOOGLE_CLIENT_ID=xxxxxxxx.apps.googleusercontent.com
 GOOGLE_CLIENT_SECRET=replace-me
+GITHUB_CLIENT_ID=
+GITHUB_CLIENT_SECRET=
 RESEND_API_KEY=
 GROQ_API_KEY=
 FREE_DAILY_MESSAGES=50
@@ -14,3 +16,14 @@ GEMINI_API_KEY=
 GEMINI_MODEL=gemini-3.8-flash
 OPENAI_API_KEY=
 OPENAI_FREE_MODELS=gpt-4.1-mini,gpt-4o-mini
+
+# Admin panel (see ADMIN_API.md). Keep ADMIN_ENABLED=false unless you use it.
+ADMIN_ENABLED=false
+ADMIN_OWNER_EMAILS=you@example.com
+ADMIN_ORIGINS=http://localhost:5174
+ADMIN_IP_ALLOWLIST=
+
+# Android App Links for /s/ share links
+ANDROID_PACKAGE=com.rabbitai.app
+ANDROID_CERT_SHA256=
+APP_DOWNLOAD_URL=

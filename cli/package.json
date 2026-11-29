@@ -1,9 +1,17 @@
 {
   "name": "rabbit-ai-cli",
-  "version": "1.0.0",
-  "description": "Chat with, teach, and grade resumes with your Rabbit AI agents from the terminal.",
+  "version": "2.0.0",
+  "description": "Rabbit AI in your terminal: sign in, pick models and agents, chat, teach agents and grade resumes.",
   "type": "module",
-  "bin": { "rabbit": "bin/rabbit.mjs" },
-  "engines": { "node": ">=18" },
-  "license": "MIT"
+  "bin": {
+    "rabbit": "bin/rabbit.mjs"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "license": "MIT",
+  "files": [
+    "bin",
+    "lib"
+  ]
 }

@@ -36,8 +36,14 @@ simple = { limit = 60, period = 60 }
 #   KEY_ENCRYPTION_SECRET   base64 of exactly 32 random bytes (BYOK vault key)
 #   GOOGLE_CLIENT_ID        Google OAuth *Web* client ID
 #   GOOGLE_CLIENT_SECRET    Google OAuth Web client secret
+#   GITHUB_CLIENT_ID        (optional) GitHub OAuth App client ID; callback <BETTER_AUTH_URL>/api/auth/callback/github
+#   GITHUB_CLIENT_SECRET    (optional) GitHub OAuth App client secret
 #   RESEND_API_KEY          (optional) for password-reset emails
 #   GROQ_API_KEY            (optional) your Groq key that powers the free tier for all users
 #   GEMINI_API_KEY          (optional) your Gemini key: free Gemini models + image understanding
 #   GEMINI_MODEL            (optional) preferred free Gemini model, shown first (e.g. gemini-3.8-flash)
+#   ADMIN_ENABLED           (optional) "true" turns on the admin API at /admin/api (404 otherwise)
+#   ADMIN_OWNER_EMAILS      (optional) emails allowed to become owner via `npm run admin:setup`
+#   ADMIN_ORIGINS           (optional) admin web app origins for CORS
+#   ADMIN_IP_ALLOWLIST      (optional) comma-separated IPs allowed to reach the admin API
 #   OPENAI_API_KEY          (optional) your OpenAI key: OpenAI models for all users on the daily allowance

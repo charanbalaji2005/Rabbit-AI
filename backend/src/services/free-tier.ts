@@ -3,22 +3,24 @@ import type { DB } from "../db/client";
 import { freeUsage } from "../db/schema";
 import type { Env } from "../env";
 import { HttpError } from "../lib/errors";
+import { freeDailyLimit } from "./settings";
 import type { CatalogModel } from "../providers";
 
 export const GROQ_BASE = "https://api.groq.com/openai/v1";
-export const dailyLimit = (env: Env) => Number(env.FREE_DAILY_MESSAGES ?? 50);
+/** Effective daily allowance (admin override or FREE_DAILY_MESSAGES). */
+export const dailyLimit = (db: DB, env: Env) => freeDailyLimit(db, env);
 const today = () => new Date().toISOString().slice(0, 10);
 
 export async function freeRemaining(db: DB, env: Env, userId: string): Promise<number> {
   const [row] = await db.select({ count: freeUsage.count }).from(freeUsage)
     .where(and(eq(freeUsage.userId, userId), eq(freeUsage.day, today()))).limit(1);
-  return Math.max(0, dailyLimit(env) - (row?.count ?? 0));
+  return Math.max(0, (await dailyLimit(db, env)) - (row?.count ?? 0));
 }
 
 /** Atomically counts one free message; throws when today's allowance is used up. */
 export async function consumeFree(db: DB, env: Env, userId: string) {
   if (!env.GROQ_API_KEY && !env.GEMINI_API_KEY && !env.OPENAI_API_KEY) throw new HttpError(503, "The free tier isn't enabled on this server. Add your own key in Provider keys.");
-  const limit = dailyLimit(env);
+  const limit = await dailyLimit(db, env);
   const rows = await db.execute<{ count: number }>(sql`
     insert into free_usage (user_id, day, count) values (${userId}, ${today()}, 1)
     on conflict (user_id, day) do update set count = free_usage.count + 1
@@ -72,12 +74,15 @@ function pretty(id: string): string {
 /** All chat models Groq currently serves, fetched live with the server key and cached for an hour. */
 export async function freeModels(env: Env): Promise<CatalogModel[]> {
   const [groq, gemini] = await Promise.all([freeGroqModels(env), freeGeminiModels(env)]);
-  return [...freeOpenAIModels(env), ...gemini, ...groq];
+  // Groq first: it is the app's default AI (the app picks the first available free model).
+  return [...groq, ...freeOpenAIModels(env), ...gemini];
 }
 
 async function freeGroqModels(env: Env): Promise<CatalogModel[]> {
   if (!env.GROQ_API_KEY) return [];
   if (cache && Date.now() - cache.at < 3_600_000) return cache.models;
+  // Default model for new chats; override with GROQ_DEFAULT_MODEL.
+  const preferred = env.GROQ_DEFAULT_MODEL?.trim() || "llama-3.3-70b-versatile";
   let models: CatalogModel[];
   try {
     const res = await fetch(`${GROQ_BASE}/models`, { headers: { Authorization: `Bearer ${env.GROQ_API_KEY}` }, signal: AbortSignal.timeout(8000) });
@@ -85,7 +90,7 @@ async function freeGroqModels(env: Env): Promise<CatalogModel[]> {
     const j = (await res.json()) as { data: { id: string; owned_by?: string; active?: boolean; context_window?: number }[] };
     models = j.data
       .filter((m) => m.active !== false && !SKIP.test(m.id))
-      .sort((a, b) => (b.context_window ?? 0) - (a.context_window ?? 0) || a.id.localeCompare(b.id))
+      .sort((a, b) => Number(b.id === preferred) - Number(a.id === preferred) || (b.context_window ?? 0) - (a.context_window ?? 0) || a.id.localeCompare(b.id))
       .map((m) => ({
         id: m.id, name: pretty(m.id), provider: "free",
         description: `${m.owned_by ?? "Groq"} · ${Math.round((m.context_window ?? 8192) / 1000)}k context · free`,
@@ -93,7 +98,7 @@ async function freeGroqModels(env: Env): Promise<CatalogModel[]> {
         capabilities: ["chat", ...(/llama-4|scout|maverick|vision/.test(m.id) ? ["vision"] : []), ...(/gpt-oss|qwen3|deepseek|kimi|compound/.test(m.id) ? ["reasoning"] : []), ...(/70b|120b|qwen|kimi|maverick|coder/.test(m.id) ? ["code"] : [])],
       }));
   } catch {
-    models = FALLBACK.map((id) => ({ id, name: pretty(id), provider: "free", description: "Groq · free", capabilities: ["chat"] }));
+    models = [preferred, ...FALLBACK.filter((id) => id !== preferred)].map((id) => ({ id, name: pretty(id), provider: "free", description: "Groq · free", capabilities: ["chat"] }));
   }
   cache = { at: Date.now(), models };
   return models;

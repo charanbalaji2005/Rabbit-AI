@@ -832,7 +832,11 @@ class _GlowCtaState extends State<GlowCta> with SingleTickerProviderStateMixin {
           ? const SizedBox.square(key: ValueKey('loading'), dimension: 22, child: CircularProgressIndicator(strokeWidth: 2.4, color: Colors.white))
           : Row(key: ValueKey(widget.label), mainAxisSize: MainAxisSize.min, children: [
               if (widget.leading != null) ...[widget.leading!, const SizedBox(width: 10)],
-              Text(widget.label, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 16.5, letterSpacing: -0.1)),
+              // Long labels on narrow screens shrink with an ellipsis instead of overflowing.
+              Flexible(
+                child: Text(widget.label, maxLines: 1, overflow: TextOverflow.ellipsis, softWrap: false,
+                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 16.5, letterSpacing: -0.1)),
+              ),
             ]),
     );
 

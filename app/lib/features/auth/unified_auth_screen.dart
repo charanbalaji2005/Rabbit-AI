@@ -155,8 +155,10 @@ class _MobileAuth extends StatelessWidget {
                         child: login ? const LoginForm(key: ValueKey('l')) : const RegisterForm(key: ValueKey('r')),
                       ),
                     ),
-                    const SizedBox(height: 24),
-                    const _LegalLinks(),
+                    const SizedBox(height: 28),
+                    const Center(child: _LegalLinks()),
+                    // Keep the links clear of the gesture bar (the sheet is shifted up 32px).
+                    SizedBox(height: (MediaQuery.paddingOf(context).bottom - 16).clamp(0, double.infinity)),
                   ]),
                 ),
               ),

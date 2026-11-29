@@ -371,6 +371,9 @@ class _WorkspaceTab extends ConsumerWidget {
         onTap: () => context.go('/history'),
       ),
       const SizedBox(height: 20),
+      Text('Email', style: context.text.titleMedium),
+      const _EmailPrefs(),
+      const SizedBox(height: 20),
       Text('Privacy', style: context.text.titleMedium),
       ListTile(contentPadding: EdgeInsets.zero, title: const Text('Privacy Policy'), trailing: const Icon(Icons.open_in_new_rounded, size: 18), onTap: () => context.push('/privacy')),
       ListTile(contentPadding: EdgeInsets.zero, title: const Text('Terms of Service'), trailing: const Icon(Icons.open_in_new_rounded, size: 18), onTap: () => context.push('/terms')),
@@ -556,4 +559,51 @@ class _ChatLockSettingsState extends ConsumerState<_ChatLockSettings> {
           ]);
         },
       );
+}
+
+/// Product-update emails (account and security emails are always sent).
+class _EmailPrefs extends ConsumerStatefulWidget {
+  const _EmailPrefs();
+  @override
+  ConsumerState<_EmailPrefs> createState() => _EmailPrefsState();
+}
+
+class _EmailPrefsState extends ConsumerState<_EmailPrefs> {
+  bool? _updates;
+
+  @override
+  void initState() {
+    super.initState();
+    ref.read(apiProvider).get('/v1/email-preferences').then((r) {
+      if (mounted) setState(() => _updates = (r as Map)['updates'] as bool? ?? true);
+    }).catchError((_) {
+      if (mounted) setState(() => _updates = true);
+    });
+  }
+
+  Future<void> _set(bool v) async {
+    final before = _updates;
+    setState(() => _updates = v);
+    try {
+      await ref.read(apiProvider).put('/v1/email-preferences', {'updates': v});
+      if (mounted) showSnack(context, v ? 'You’ll get product updates by email.' : 'Product update emails turned off.');
+    } catch (e) {
+      if (mounted) {
+        setState(() => _updates = before);
+        showSnack(context, errorText(e));
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => _updates == null
+      ? const ShimmerBars(lines: 1)
+      : ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: LiquidIcon(Icons.campaign_outlined, active: _updates!),
+          title: const Text('Product update emails'),
+          subtitle: const Text('New features and announcements. Account and security emails are always sent.'),
+          trailing: LiquidSwitch(value: _updates!, onChanged: _set),
+          onTap: () => _set(!_updates!),
+        );
 }

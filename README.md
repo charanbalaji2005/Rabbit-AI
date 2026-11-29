@@ -52,7 +52,7 @@ cli/       `rabbit` CLI (Node 18+, zero dependencies)
 - **More 3D avatars** – Sphere, Cube, Blob and Saturn, all with the same moods and colour themes.
 - **GitHub** – connect a fine-grained token, browse repos, import a repo (README/docs/source ranked and size-limited) into an agent's knowledge; GitHub profiles enrich resume grades.
 - **Resume grader** – structured rubric (overall, sections, strengths, improvements, ATS keywords, GitHub insights) validated with zod; correcting a grade trains a grader agent (approved example + grading lesson) so it calibrates to your bar.
-- **`rabbit` CLI** – chat, ask, `knowledge push` (respects .gitignore), `github import` via `gh auth token`, `resume grade`.
+- **`rabbit` CLI** – account sign-in (Google, GitHub, email, sign-up), model/agent pickers, chat history, animated UI, chat, ask, `knowledge push` (respects .gitignore), `github import` via `gh auth token`, `resume grade`.
 - **New Get Started** – three pages, one main feature each.
 
 ## Status
@@ -113,6 +113,7 @@ In Google Cloud Console → APIs & Services → Credentials:
 1. Configure the OAuth consent screen.
 2. Create a **Web application** client. Its ID and secret go to the backend (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`). The same Web client ID is the Flutter `GOOGLE_SERVER_CLIENT_ID`; this makes the ID token's audience match what the backend verifies.
 3. Create an **Android** client with your package name and SHA-1 (`cd app/android && ./gradlew signingReport`).
+   Add `<BETTER_AUTH_URL>/api/auth/callback/google` (e.g. `https://rabbit-ai-api.onrender.com/api/auth/callback/google`) to this client's **Authorized redirect URIs**; the CLI's browser sign-in uses it.
 4. Create an **iOS** client with your bundle ID. Its ID is `GOOGLE_IOS_CLIENT_ID`; add its reversed form (`com.googleusercontent.apps.…`) as a URL scheme in `ios/Runner/Info.plist`.
 
 ### 3. Cloudflare Worker
@@ -158,8 +159,13 @@ Create a key at console.groq.com and set it as a secret: `npx wrangler secret pu
 
 ```bash
 cd cli && npm i -g .
-rabbit login        # base URL https://<worker>/api/v1 + an agent key
+rabbit              # sign in (Google, GitHub, email + password, or create an account), then chat
+rabbit models       # pick a default model ↑↓   ·   rabbit agents · rabbit history · rabbit whoami
+rabbit logout
+rabbit key          # optional: agent API key for knowledge push / github import / resume grade
 ```
+
+Google and GitHub sign-in open the website's OAuth flow in your browser and hand a one-time code back to the CLI on `http://127.0.0.1:<random port>/callback`; the CLI redeems it with a PKCE verifier (`/auth/mobile/*` on the backend). `rabbit server <url>` points the CLI at another backend (default `https://rabbit-ai-api.onrender.com`). `rabbit effects off` or `NO_COLOR=1` turns off animations and colour.
 
 ### 4. Flutter app
 

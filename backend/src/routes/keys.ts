@@ -111,6 +111,6 @@ keys.get("/models", async (c) => {
   return c.json({
     providers,
     models: [...free, ...MODEL_CATALOG].map((m) => ({ ...m, available: configured.has(m.provider) })),
-    free: { enabled: free.length > 0, remaining, dailyLimit: dailyLimit(c.env) },
+    free: { enabled: free.length > 0, remaining, dailyLimit: await dailyLimit(db, c.env) },
   });
 });

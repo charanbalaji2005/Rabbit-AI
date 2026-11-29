@@ -22,11 +22,11 @@ const agentBody = z.object({
   provider: z.enum(ALL_PROVIDERS),
   model: z.string().trim().min(1).max(200),
   temperature: z.number().min(0).max(2).default(0.7),
-  color: z.enum(["aurora", "ember", "lagoon", "orchid", "graphite"]).default("aurora"),
+  color: z.enum(["aurora", "ember", "lagoon", "orchid", "graphite", "mint", "sunset", "midnight", "candy", "gold"]).default("aurora"),
   learningEnabled: z.boolean().default(true),
   memoryEnabled: z.boolean().default(true),
   learningMode: z.enum(["adaptive", "passive", "manual"]).default("adaptive"),
-  avatarStyle: z.enum(["sphere", "cube", "blob", "saturn"]).default("sphere"),
+  avatarStyle: z.enum(["sphere", "cube", "blob", "saturn", "bunny", "capsule", "crystal"]).default("sphere"),
   webSearch: z.enum(["off", "auto", "always"]).default("auto"),
   autoRetrain: z.boolean().default(true),
 });
@@ -258,28 +258,33 @@ export const keySettingsSchema = z.object({
   allowedOrigins: z.array(z.string().url().max(200)).max(20).optional(),
   webSearch: z.boolean().optional(),
 });
-const keyBody = z.object({
+export const keyBody = z.object({
   name: z.string().trim().min(1).max(60),
   scopes: z.array(z.enum(["chat", "knowledge:write", "resume:grade"])).min(1).default(["chat"]),
   settings: keySettingsSchema.default({}),
   expiresAt: z.iso.datetime().nullable().optional(),
 });
 
-agentsRoute.post("/:id/api-keys", zValidator("json", keyBody), async (c) => {
-  const db = c.get("db");
-  const agent = await ownedAgent(db, c.get("user").id, c.req.param("id"));
+export type KeyBody = z.infer<typeof keyBody>;
+
+/** Creates an agent API key. Only a SHA-256 hash is stored; the full key is returned exactly once. */
+export async function createAgentKey(db: AppEnv["Variables"]["db"], agent: { id: string; userId: string }, body: KeyBody) {
   const [{ n } = { n: 0 }] = await db.select({ n: sql<number>`count(*)::int` }).from(agentApiKeys)
     .where(and(eq(agentApiKeys.agentId, agent.id), isNull(agentApiKeys.revokedAt)));
   if (n >= 10) throw new HttpError(409, "An agent can have at most 10 active API keys. Revoke one first.");
   const secret = `nx_live_${randomToken(24)}`;
-  const body = c.req.valid("json");
   const [row] = await db.insert(agentApiKeys).values({
     agentId: agent.id, userId: agent.userId, name: body.name, scopes: body.scopes, settings: body.settings,
     expiresAt: body.expiresAt ? new Date(body.expiresAt) : null,
     keyPrefix: secret.slice(0, 12), keyHash: await sha256Hex(secret),
   }).returning({ id: agentApiKeys.id, name: agentApiKeys.name, keyPrefix: agentApiKeys.keyPrefix, createdAt: agentApiKeys.createdAt });
-  // The full key is returned exactly once.
-  return c.json({ key: row, secret }, 201);
+  return { key: row!, secret };
+}
+
+agentsRoute.post("/:id/api-keys", zValidator("json", keyBody), async (c) => {
+  const db = c.get("db");
+  const agent = await ownedAgent(db, c.get("user").id, c.req.param("id"));
+  return c.json(await createAgentKey(db, agent, c.req.valid("json")), 201);
 });
 
 agentsRoute.patch("/:id/api-keys/:keyId", zValidator("json", keyBody.partial()), async (c) => {

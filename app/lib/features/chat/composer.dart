@@ -10,6 +10,7 @@ import '../../core/theme.dart';
 import '../../core/util.dart';
 import '../../widgets/glass.dart';
 import '../../widgets/motion.dart';
+import '../../widgets/rabbit_badge.dart';
 import 'attachments.dart';
 import 'chat_controller.dart';
 
@@ -47,6 +48,7 @@ class _ComposerState extends ConsumerState<Composer> {
   final List<PendingFile> _files = [];
   bool _listening = false;
   bool _focused = false;
+  int _hop = 0;
   late bool _hasText = _text.text.trim().isNotEmpty;
   late bool _isEmpty = _text.text.isEmpty;
   bool? _web;
@@ -236,13 +238,21 @@ class _ComposerState extends ConsumerState<Composer> {
           ),
           Row(children: [
             LiquidIconButton(icon: Icons.add_rounded, tooltip: 'Attach files', onPressed: widget.streaming || _files.length >= 10 ? null : _attach),
-            Flexible(
-              child: LiquidPressable(
-                onTap: widget.onPickTarget,
+            // Expanded (not Flexible + Spacer) so the model name can use all the free space.
+            Expanded(
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: LiquidPressable(
+                onTap: () {
+                  setState(() => _hop++);
+                  widget.onPickTarget();
+                },
                 radius: 14,
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
                   child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    RabbitBadge(size: 22, busy: widget.streaming, hopKey: _hop),
+                    const SizedBox(width: 9),
                     Flexible(
                       child: Text(target?.label ?? 'Choose agent or model', overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: nx.ink)),
                     ),
@@ -251,8 +261,8 @@ class _ComposerState extends ConsumerState<Composer> {
                   ]),
                 ),
               ),
+              ),
             ),
-            const Spacer(),
             LiquidIconButton(
               icon: switch (_web) { null => Icons.travel_explore_rounded, true => Icons.public_rounded, false => Icons.public_off_rounded },
               tooltip: switch (_web) { null => 'Web search: automatic', true => 'Web search: on', false => 'Web search: off' },

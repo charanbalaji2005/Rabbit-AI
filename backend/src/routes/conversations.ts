@@ -7,6 +7,8 @@ import type { AppEnv } from "../env";
 import { HttpError } from "../lib/errors";
 import { verifyUnlockToken } from "../services/chat-lock";
 import { profiles } from "../db/schema";
+import { randomToken } from "../lib/crypto";
+import { createAgentKey, keyBody } from "./agents";
 
 export const conversationsRoute = new Hono<AppEnv>();
 
@@ -38,7 +40,7 @@ conversationsRoute.get("/", zValidator("query", listQuery), async (c) => {
   const rows = await db.select({
     id: conversations.id, title: conversations.title, provider: conversations.provider, model: conversations.model,
     pinned: conversations.pinned, archived: conversations.archived, updatedAt: conversations.updatedAt, locked: conversations.locked,
-    agentId: conversations.agentId, agentName: agents.name,
+    agentId: conversations.agentId, agentName: agents.name, shared: sql<boolean>`${conversations.shareToken} is not null`,
   }).from(conversations).leftJoin(agents, eq(agents.id, conversations.agentId))
     .where(and(...filters)).orderBy(desc(conversations.pinned), desc(conversations.updatedAt)).limit(limit);
   const [lockedCount] = wantLocked ? [{ n: 0 }] : await c.get("db").select({ n: sql<number>`count(*)::int` }).from(conversations).where(and(eq(conversations.userId, userId), eq(conversations.locked, true)));
@@ -74,4 +76,55 @@ conversationsRoute.delete("/:id", async (c) => {
     .where(and(eq(conversations.id, c.req.param("id")), eq(conversations.userId, c.get("user").id))).returning({ id: conversations.id });
   if (!row) throw new HttpError(404, "Conversation not found");
   return c.json({ deleted: true });
+});
+
+async function ownedConversation(db: AppEnv["Variables"]["db"], userId: string, id: string) {
+  if (!/^[0-9a-f-]{36}$/i.test(id)) throw new HttpError(404, "Chat not found");
+  const [row] = await db.select().from(conversations).where(and(eq(conversations.id, id), eq(conversations.userId, userId))).limit(1);
+  if (!row) throw new HttpError(404, "Chat not found");
+  return row;
+}
+
+const shareUrl = (base: string, token: string) => `${base.replace(/\/+$/, "")}/s/${token}`;
+
+/** Read-only public link. Reuses the existing token so links already sent keep working. */
+conversationsRoute.post("/:id/share", async (c) => {
+  const db = c.get("db");
+  const conv = await ownedConversation(db, c.get("user").id, c.req.param("id"));
+  if (conv.locked) throw new HttpError(409, "Locked chats can't be shared. Unlock it first.");
+  const token = conv.shareToken ?? randomToken(16);
+  await db.update(conversations).set({ shareToken: token, sharedAt: conv.sharedAt ?? new Date() }).where(eq(conversations.id, conv.id));
+  return c.json({ url: shareUrl(c.env.BETTER_AUTH_URL, token), sharedAt: conv.sharedAt ?? new Date() });
+});
+
+conversationsRoute.delete("/:id/share", async (c) => {
+  const db = c.get("db");
+  const conv = await ownedConversation(db, c.get("user").id, c.req.param("id"));
+  await db.update(conversations).set({ shareToken: null, sharedAt: null }).where(eq(conversations.id, conv.id));
+  return c.json({ shared: false });
+});
+
+/**
+ * API key to use this chat's assistant from other apps (OpenAI-compatible /api/v1).
+ * Keys belong to agents: a chat with an agent uses it; otherwise an agent is created with the
+ * chat's model, and the chat is linked to it so later messages share its memories and learning.
+ */
+conversationsRoute.post("/:id/api-key", zValidator("json", keyBody.partial({ scopes: true, settings: true })), async (c) => {
+  const db = c.get("db");
+  const userId = c.get("user").id;
+  const conv = await ownedConversation(db, userId, c.req.param("id"));
+  if (["nexora-tool"].includes(conv.provider)) throw new HttpError(422, "This chat has no model to call. Send a normal message first.");
+  let agent = conv.agentId ? (await db.select().from(agents).where(and(eq(agents.id, conv.agentId), eq(agents.userId, userId))).limit(1))[0] : undefined;
+  let created = false;
+  if (!agent) {
+    [agent] = await db.insert(agents).values({
+      userId, name: (conv.title || "Chat assistant").slice(0, 60), description: `Created from the chat “${conv.title}” for API access.`,
+      provider: conv.provider, model: conv.model,
+    }).returning();
+    await db.update(conversations).set({ agentId: agent!.id }).where(eq(conversations.id, conv.id));
+    created = true;
+  }
+  const body = c.req.valid("json");
+  const out = await createAgentKey(db, agent!, { scopes: ["chat"], settings: {}, ...body });
+  return c.json({ ...out, agent: { id: agent!.id, name: agent!.name }, createdAgent: created, baseUrl: `${c.env.BETTER_AUTH_URL.replace(/\/+$/, "")}/api/v1` }, 201);
 });

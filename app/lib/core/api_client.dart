@@ -8,9 +8,12 @@ import 'package:http/http.dart' as http;
 import 'config.dart';
 
 class ApiException implements Exception {
-  ApiException(this.status, this.message);
+  ApiException(this.status, this.message, {this.code});
   final int status;
   final String message;
+
+  /// Machine-readable error code from the server, e.g. EMAIL_NOT_VERIFIED.
+  final String? code;
   bool get isNetwork => status == 0;
   @override
   String toString() => message;
@@ -190,11 +193,13 @@ class ApiClient {
     if (res.statusCode == 401) _unauthorized.add(null);
     if (res.statusCode >= 400) {
       String? message;
+      String? code;
       if (data is Map) {
         final e = data['error'];
         message = (e is Map ? e['message'] : e)?.toString() ?? data['message']?.toString();
+        code = data['code']?.toString();
       }
-      throw ApiException(res.statusCode, message ?? 'Request failed (HTTP ${res.statusCode}).');
+      throw ApiException(res.statusCode, message ?? 'Request failed (HTTP ${res.statusCode}).', code: code);
     }
     return data;
   }

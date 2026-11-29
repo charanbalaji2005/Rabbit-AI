@@ -10,7 +10,6 @@
             android:name=".MainActivity"
             android:exported="true"
             android:launchMode="singleTop"
-            android:taskAffinity=""
             android:theme="@style/LaunchTheme"
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
             android:hardwareAccelerated="true"
@@ -26,6 +25,34 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+            <!-- Shared chats: https://<api host>/s/<token> opens straight in the app (Android App Links,
+                 verified via https://<api host>/.well-known/assetlinks.json). Change the host if your API moves. -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="rabbit-ai-api.onrender.com" android:pathPrefix="/s/" />
+            </intent-filter>
+            <!-- Fallback used by the "Open in app" buttons on the shared-chat web page. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="rabbitai" android:host="open" />
+            </intent-filter>
+            <!-- Let go_router receive the deep link. -->
+            <meta-data android:name="flutter_deeplinking_enabled" android:value="true" />
+        </activity>
+        <!-- Receives rabbitai://auth?code=... at the end of GitHub sign-in (flutter_web_auth_2). -->
+        <activity
+            android:name="com.linusu.flutter_web_auth_2.CallbackActivity"
+            android:exported="true">
+            <intent-filter android:label="flutter_web_auth_2">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="rabbitai" android:host="auth" />
             </intent-filter>
         </activity>
         <!-- Don't delete the meta-data below.

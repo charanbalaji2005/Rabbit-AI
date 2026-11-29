@@ -18,6 +18,11 @@ export const user = pgTable("user", {
   email: text("email").notNull().unique(),
   emailVerified: boolean("email_verified").notNull().default(false),
   image: text("image"),
+  /** user | admin | owner. Only the admin API reads or changes this; Better Auth ignores it. */
+  role: text("role").notNull().default("user"),
+  banned: boolean("banned").notNull().default(false),
+  banReason: text("ban_reason"),
+  bannedAt: timestamp("banned_at", { withTimezone: true }),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 });
@@ -348,3 +353,71 @@ export const userMemories = pgTable("user_memories", {
   index("user_memories_user_idx").on(t.userId, t.updatedAt),
   index("user_memories_embedding_idx").using("hnsw", t.embedding.op("vector_cosine_ops")),
 ]);
+
+/* ---------- Admin panel ---------- */
+
+/**
+ * Admin credentials, separate from the app login: a dedicated admin password (PBKDF2-SHA256) plus a TOTP
+ * second factor whose secret is AES-256-GCM encrypted like provider keys. Access starts from a single-use
+ * setup code issued on the server (npm run admin:setup) or by an owner.
+ */
+export const adminFactors = pgTable("admin_factors", {
+  userId: text("user_id").primaryKey().references(() => user.id, { onDelete: "cascade" }),
+  passwordHash: text("password_hash"),
+  setupCodeHash: text("setup_code_hash"),
+  setupExpiresAt: timestamp("setup_expires_at", { withTimezone: true }),
+  secretCiphertext: text("secret_ciphertext"),
+  secretIv: text("secret_iv"),
+  enabled: boolean("enabled").notNull().default(false),
+  /** Last accepted 30-second step: a code can never be used twice. */
+  lastStep: integer("last_step").notNull().default(0),
+  /** SHA-256 hashes of single-use recovery codes. */
+  recoveryHashes: jsonb("recovery_hashes").$type<string[]>().notNull().default([]),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+});
+
+/** Admin sessions are separate from app sessions: short-lived, hashed, revocable, bound to a device. */
+export const adminSessions = pgTable("admin_sessions", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+  tokenHash: text("token_hash").notNull().unique(),
+  ip: text("ip"),
+  userAgent: text("user_agent"),
+  uaHash: text("ua_hash").notNull(),
+  elevatedUntil: timestamp("elevated_until", { withTimezone: true }),
+  lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).notNull().defaultNow(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  revokedAt: timestamp("revoked_at", { withTimezone: true }),
+  createdAt: createdAt(),
+}, (t) => [index("admin_sessions_user_idx").on(t.userId)]);
+
+/** Append-only record of every admin sign-in and action. The API never updates or deletes rows. */
+export const adminAuditLog = pgTable("admin_audit_log", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  adminId: text("admin_id"),
+  adminEmail: text("admin_email"),
+  action: text("action").notNull(),
+  targetType: text("target_type"),
+  targetId: text("target_id"),
+  details: jsonb("details").$type<Record<string, unknown>>().notNull().default({}),
+  ip: text("ip"),
+  userAgent: text("user_agent"),
+  createdAt: createdAt(),
+}, (t) => [index("admin_audit_created_idx").on(t.createdAt), index("admin_audit_action_idx").on(t.action, t.createdAt)]);
+
+/** Failed admin sign-ins per email+IP, for lockout. */
+export const adminLoginAttempts = pgTable("admin_login_attempts", {
+  key: text("key").primaryKey(),
+  failures: integer("failures").notNull().default(0),
+  windowStart: timestamp("window_start", { withTimezone: true }).notNull().defaultNow(),
+  lockedUntil: timestamp("locked_until", { withTimezone: true }),
+});
+
+/** Runtime settings the owner can change from the admin panel. */
+export const appSettings = pgTable("app_settings", {
+  key: text("key").primaryKey(),
+  value: jsonb("value").$type<unknown>().notNull(),
+  updatedBy: text("updated_by"),
+  updatedAt: updatedAt(),
+});
