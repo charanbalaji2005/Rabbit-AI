@@ -9,6 +9,7 @@ import { checkUnsubscribeToken, unsubscribeToken } from "../src/services/email-p
 const env = {
   APP_ENV: "production", APP_URL: "https://app.example.com", BETTER_AUTH_URL: "http://localhost:8787", BETTER_AUTH_SECRET: "s".repeat(40),
   ALLOWED_ORIGINS: "", DATABASE_URL: "", KEY_ENCRYPTION_SECRET: btoa("k".repeat(32)), RESEND_API_KEY: "re_test", EMAIL_FROM: "Rabbit AI <hi@example.com>",
+  EMAIL_VERIFICATION: "required",
 } as Env;
 
 interface Sent { to: string[]; subject: string; html: string; text?: string; from: string }
@@ -137,5 +138,29 @@ describe("code email delivery status", () => {
     expect(s.reason).not.toContain("me@gmail.com"); // never leak the account owner's address
     recordDelivery("x@srmap.edu.in", { ok: true });
     expect(deliveryStatus("x@srmap.edu.in")).toEqual({ status: "sent" });
+  });
+});
+
+describe("with email verification off (default)", () => {
+  it("signs up straight into a session, sends no code, and lets unverified accounts sign in", async () => {
+    const sent: { subject: string }[] = [];
+    const { vi } = await import("vitest");
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, init: RequestInit) => {
+      sent.push(JSON.parse(String(init.body)));
+      return new Response(JSON.stringify({ id: "x" }), { status: 200 });
+    }));
+    try {
+      const off = { ...env, EMAIL_VERIFICATION: undefined } as Env;
+      const auth = betterAuth({ ...authOptions(off), rateLimit: { enabled: false }, database: memoryAdapter({ user: [], session: [], account: [], verification: [] }) });
+      const call = (path: string, body: unknown) =>
+        auth.handler(new Request(`http://localhost:8787/api/auth${path}`, { method: "POST", headers: { "Content-Type": "application/json", Origin: "http://localhost:8787" }, body: JSON.stringify(body) }));
+      const up = await call("/sign-up/email", { name: "Cy", email: "cy@example.com", password: "correct-horse-9" });
+      expect(up.status).toBe(200);
+      expect(typeof ((await up.json()) as { token?: string }).token).toBe("string");
+      expect(sent.map((m) => m.subject)).toEqual(["Welcome to Rabbit AI 🐰"]); // welcome only, no code
+      expect((await call("/sign-in/email", { email: "cy@example.com", password: "correct-horse-9" })).status).toBe(200);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

@@ -25,6 +25,8 @@ export function friendlyReason(e: unknown): string {
   if (/only send testing emails|verify a domain|testing emails to your own/i.test(msg)) {
     return "Rabbit AI can’t email this address yet: email sending is still in test mode. Sign up with Google or GitHub, or ask the admin to verify your account.";
   }
+  if (e instanceof EmailError && e.status === 401) return "The server’s email login was rejected. Ask the admin to check the email settings, or sign up with Google.";
+  if (e instanceof EmailError && e.status === 504) return "The server couldn’t reach its email provider. Try “Resend code” in a minute, or sign up with Google.";
   if (e instanceof EmailError && e.status === 503) return "Email isn’t set up on this server yet. Sign up with Google instead.";
   if (/invalid.*(to|recipient)|not a valid email/i.test(msg)) return "That email address looks invalid. Check it and sign up again.";
   return "We couldn’t send the code right now. Try “Resend code” in a minute, or sign up with Google.";

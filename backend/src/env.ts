@@ -18,6 +18,11 @@ export interface Env {
   GITHUB_CLIENT_ID?: string;
   GITHUB_CLIENT_SECRET?: string;
   RESEND_API_KEY?: string;
+  /** SMTP sending (e.g. Gmail: smtp.gmail.com, 465, your Gmail, an App Password). Used instead of Resend when set. */
+  SMTP_HOST?: string;
+  SMTP_PORT?: string;
+  SMTP_USER?: string;
+  SMTP_PASS?: string;
   /** Server-owned Groq key that powers the free tier. */
   GROQ_API_KEY?: string;
   /** Groq model new chats default to (default: openai/gpt-oss-120b). */
@@ -43,6 +48,8 @@ export interface Env {
   ADMIN_IP_ALLOWLIST?: string;
   /** Comma-separated client-IP headers for rate limiting (default: cf-connecting-ip,true-client-ip,x-real-ip). */
   AUTH_IP_HEADERS?: string;
+  /** "required" = email + password sign-ups must confirm a 6-digit code. Default: off. */
+  EMAIL_VERIFICATION?: string;
   /** Android app id for App Links (default com.rabbitai.app). */
   ANDROID_PACKAGE?: string;
   /** Comma-separated SHA-256 signing-cert fingerprints of the Android app (enables App Links for /s/ share links). */

@@ -28,3 +28,12 @@ ADMIN_IP_ALLOWLIST=
 ANDROID_PACKAGE=com.rabbitai.app
 ANDROID_CERT_SHA256=
 APP_DOWNLOAD_URL=
+
+# Sign-up email code. Leave off until email can reach any address (verified domain in Resend); then set to "required".
+EMAIL_VERIFICATION=off
+
+# Email via SMTP instead of Resend (Gmail: smtp.gmail.com, 465, your Gmail, a Google App Password)
+SMTP_HOST=
+SMTP_PORT=465
+SMTP_USER=
+SMTP_PASS=

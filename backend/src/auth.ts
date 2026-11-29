@@ -36,17 +36,18 @@ export function authOptions(env: Env) {
       minPasswordLength: 8,
       maxPasswordLength: 128,
       autoSignIn: true,
-      // Email + password accounts must confirm a 6-digit code before they get a session.
-      requireEmailVerification: true,
+      // With EMAIL_VERIFICATION=required, email + password accounts must confirm a 6-digit code
+      // before they get a session. Off by default until email can reach any address (verified domain).
+      requireEmailVerification: verificationRequired(env),
       sendResetPassword: async ({ user: u, url }) => {
         const m = resetPasswordEmail(u.name, url);
         await sendMail(env, { to: u.email, ...m, tags: [{ name: "type", value: "password_reset" }] });
       },
     },
     emailVerification: {
-      sendOnSignUp: true,
+      sendOnSignUp: verificationRequired(env),
       // Existing unverified accounts get a fresh code when they try to sign in.
-      sendOnSignIn: true,
+      sendOnSignIn: verificationRequired(env),
       // Verifying the code signs the user in, so sign-up continues straight into the app.
       autoSignInAfterVerification: true,
       afterEmailVerification: async (u) => {
@@ -56,9 +57,10 @@ export function authOptions(env: Env) {
     databaseHooks: {
       user: {
         create: {
-          // Google accounts arrive already verified, so they skip the code and get welcomed now.
+          // Google/GitHub accounts arrive already verified and are welcomed now; with verification off,
+          // everyone is welcomed at sign-up (with it on, email accounts are welcomed after the code).
           after: async (u) => {
-            if (u.emailVerified) await sendWelcome(env, u);
+            if (u.emailVerified || !verificationRequired(env)) await sendWelcome(env, u);
           },
         },
       },
@@ -106,6 +108,9 @@ export function authOptions(env: Env) {
     ],
   } satisfies Omit<BetterAuthOptions, "database">;
 }
+
+/** EMAIL_VERIFICATION=required turns the sign-up email code on; anything else (default) leaves it off. */
+export const verificationRequired = (env: Env) => env.EMAIL_VERIFICATION?.trim().toLowerCase() === "required";
 
 export const DEFAULT_IP_HEADERS = ["cf-connecting-ip", "true-client-ip", "x-real-ip"];
 
