@@ -1,7 +1,7 @@
 name: nexora_ai
 description: Self-learning AI agents powered by your own API keys.
 publish_to: none
-version: 1.0.0+1
+version: 1.0.1+2
 
 environment:
   sdk: ">=3.8.0 <4.0.0"
