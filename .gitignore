@@ -1,7 +1,100 @@
+# Operating System
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+[Dd]esktop.ini
+$RECYCLE.BIN/
+
+# IDE & Editor Files
+.idea/
+*.iml
+*.iws
+*.ipr
+.vscode/*
+!.vscode/settings.json
+!.vscode/tasks.json
+!.vscode/launch.json
+!.vscode/extensions.json
+*.sublime-project
+*.sublime-workspace
+.project
+.classpath
+.settings/
+
+# Environment Variables & Secrets
+.env
+.env.*
+!.env.example
+.dev.vars
+!.dev.vars.example
+*.pem
+*.key
+*.cert
+*.crt
+
+# Node.js & Package Managers (Backend & CLI)
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+.pnpm-store/
+dist/
+.wrangler/
+.turbo/
+*.tsbuildinfo
+
+# Flutter & Dart (App)
 .dart_tool/
-build/
+.packages
 .flutter-plugins
 .flutter-plugins-dependencies
-.packages
-*.iml
-.idea/
+.pub-cache/
+.pub/
+build/
+
+# Android
+**/android/.gradle/
+**/android/local.properties
+**/android/**/build/
+**/android/app/build/
+*.apk
+*.aab
+*.ap_
+*.keystore
+*.jks
+captures/
+
+# iOS & macOS
+**/ios/Flutter/ephemeral/
+**/ios/Flutter/Generated.xcconfig
+**/ios/Flutter/app.framework
+**/ios/Flutter/Flutter.framework
+**/ios/Flutter/Flutter.podspec
+**/ios/Pods/
+**/ios/.symlinks/
+**/ios/DerivedData/
+*.xcworkspace/
+*.xcodeproj/
+!*.xcodeproj/project.pbxproj
+
+# Web & Desktop Build Outputs
+**/build/
+**/dist/
+
+# Test & Coverage Outputs
+coverage/
+.nyc_output/
+*.lcov
+
+# Temporary & Log Files
+*.log
+*.tmp
+*.bak
+*.swp
+*~

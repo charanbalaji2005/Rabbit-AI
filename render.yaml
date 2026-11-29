@@ -1,0 +1,42 @@
+# Render Blueprint for Rabbit AI
+# When deploying from the root of the repo, rootDir specifies the backend folder.
+services:
+  - type: web
+    name: rabbit-ai-api
+    runtime: node
+    rootDir: backend
+    plan: free
+    region: ohio # same region as the Neon DB (us-east-2)
+    buildCommand: npm ci --include=dev && npm run db:migrate
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: APP_ENV
+        value: production
+      - key: FREE_DAILY_MESSAGES
+        value: "50"
+      - key: GITHUB_IMPORT_MAX_FILES
+        value: "25"
+      # Comma-separated browser origins (Flutter web). Mobile apps don't need an entry.
+      - key: ALLOWED_ORIGINS
+        value: http://localhost:5173
+      - key: DATABASE_URL
+        sync: false
+      - key: BETTER_AUTH_SECRET
+        generateValue: true
+      - key: KEY_ENCRYPTION_SECRET # base64 of exactly 32 bytes; never change it once users save keys
+        sync: false
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-3.8-flash
+      - key: RESEND_API_KEY
+        sync: false

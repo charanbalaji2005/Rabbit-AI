@@ -6,7 +6,7 @@ plugins {
 
 android {
     namespace = "com.nexora.ai.nexora_ai"
-    compileSdk = flutter.compileSdkVersion
+    compileSdk = 36
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
