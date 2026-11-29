@@ -1,0 +1,368 @@
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../../core/api_client.dart';
+import '../../core/util.dart';
+import '../../widgets/dot_face.dart';
+import '../agents/agents_repository.dart';
+
+/// Either an agent (which brings its own model) or a raw provider/model.
+class ChatTarget {
+  const ChatTarget({this.agentId, this.agentName, this.agentColor, this.avatarStyle, required this.provider, required this.model, required this.label});
+  final String? agentId, agentName, agentColor, avatarStyle;
+  final String provider, model, label;
+  bool get isAgent => agentId != null;
+
+  factory ChatTarget.agent(Agent a) =>
+      ChatTarget(agentId: a.id, agentName: a.name, agentColor: a.color, avatarStyle: a.avatarStyle, provider: a.provider, model: a.model, label: a.name);
+  factory ChatTarget.model(CatalogModel m) => ChatTarget(provider: m.provider, model: m.id, label: m.name);
+
+  Map<String, dynamic> toJson() =>
+      {'agentId': agentId, 'agentName': agentName, 'agentColor': agentColor, 'avatarStyle': avatarStyle, 'provider': provider, 'model': model, 'label': label};
+  factory ChatTarget.fromJson(Map<String, dynamic> j) => ChatTarget(
+        agentId: j['agentId'] as String?,
+        agentName: j['agentName'] as String?,
+        agentColor: j['agentColor'] as String?,
+        avatarStyle: j['avatarStyle'] as String?,
+        provider: j['provider'] as String,
+        model: j['model'] as String,
+        label: j['label'] as String,
+      );
+
+  static const _prefKey = 'last_chat_target';
+  static Future<ChatTarget?> loadLast() async {
+    final raw = (await SharedPreferences.getInstance()).getString(_prefKey);
+    if (raw == null) return null;
+    try {
+      return ChatTarget.fromJson(jsonDecode(raw) as Map<String, dynamic>);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> saveAsLast() async => (await SharedPreferences.getInstance()).setString(_prefKey, jsonEncode(toJson()));
+}
+
+class WebSource {
+  const WebSource(this.id, this.title, this.url, {this.snippet = '', this.favicon, String? domain}) : _domain = domain;
+  final String id, title, url, snippet;
+  final String? favicon;
+  final String? _domain;
+  String get domain => _domain ?? Uri.tryParse(url)?.host.replaceFirst('www.', '') ?? url;
+}
+
+/// A backend tool the message triggered (decided from what the user typed).
+class ToolUse {
+  const ToolUse(this.name, {this.url, this.modifier});
+  final String name;
+  final String? url, modifier;
+}
+
+/// A GitHub repository returned by the repo-search tool.
+class RepoItem {
+  const RepoItem({required this.fullName, required this.url, this.description, this.stars = 0, this.language, this.updated = '', this.avatar, this.topics = const [], this.license});
+  final String fullName, url, updated;
+  final String? description, language, avatar, license;
+  final int stars;
+  final List<String> topics;
+  factory RepoItem.fromJson(Map j) => RepoItem(
+        fullName: j['fullName'] as String,
+        url: j['url'] as String,
+        description: j['description'] as String?,
+        stars: (j['stars'] as num?)?.toInt() ?? 0,
+        language: j['language'] as String?,
+        updated: (j['updated'] as String?) ?? '',
+        avatar: j['avatar'] as String?,
+        topics: ((j['topics'] as List?) ?? const []).cast<String>(),
+        license: j['license'] as String?,
+      );
+}
+
+/// What a reply was grounded on, and anything the agent learned from the message.
+class MsgSources {
+  const MsgSources({this.knowledge = const [], this.web = const [], this.learned = const [], this.note, this.searchQuery, this.searchDecidedBy, this.repos = const [], this.repoQuery, this.repoError, this.repoBroadened = false});
+  final List<RepoItem> repos;
+  final String? repoQuery, repoError;
+  final bool repoBroadened;
+  final List<String> knowledge;
+  final List<WebSource> web;
+  final List<String> learned;
+  final String? note, searchQuery, searchDecidedBy;
+  bool get isEmpty => knowledge.isEmpty && web.isEmpty && learned.isEmpty && note == null && searchQuery == null && repoQuery == null;
+
+  factory MsgSources.fromJson(Map<String, dynamic> j) => MsgSources(
+        knowledge: ((j['knowledge'] as List?) ?? const []).map((k) => (k as Map)['title'] as String).toList(),
+        web: ((j['web'] as List?) ?? const []).map((w) {
+          final m = w as Map;
+          return WebSource(m['id'] as String, m['title'] as String, m['url'] as String,
+              snippet: (m['snippet'] as String?) ?? '', favicon: m['favicon'] as String?, domain: m['domain'] as String?);
+        }).toList(),
+        learned: ((j['learned'] as List?) ?? const []).cast<String>(),
+        note: j['note'] as String?,
+        searchQuery: (j['search'] as Map?)?['query'] as String?,
+        searchDecidedBy: (j['search'] as Map?)?['decidedBy'] as String?,
+        repos: ((j['repos'] as List?) ?? const []).map((r) => RepoItem.fromJson(r as Map)).toList(),
+        repoQuery: (j['repoSearch'] as Map?)?['query'] as String?,
+        repoError: (j['repoSearch'] as Map?)?['error'] as String?,
+        repoBroadened: ((j['repoSearch'] as Map?)?['broadened'] as bool?) ?? false,
+      );
+}
+
+/// A file attached to a message.
+class MsgFile {
+  const MsgFile({required this.id, required this.name, required this.kind, required this.size, this.mime = ''});
+  final String id, name, kind, mime;
+  final int size;
+  factory MsgFile.fromJson(Map<String, dynamic> j) =>
+      MsgFile(id: j['id'] as String, name: j['name'] as String, kind: (j['kind'] as String?) ?? 'document', size: (j['size'] as num?)?.toInt() ?? 0, mime: (j['mime'] as String?) ?? '');
+}
+
+class ChatMsg {
+  ChatMsg({this.id, required this.role, this.content = '', this.status = 'complete', this.feedback = 0, this.model, this.error, this.sources, this.tool, DateTime? createdAt, this.files = const []})
+      : createdAt = createdAt ?? DateTime.now();
+  String? id;
+  final String role;
+  String content;
+
+  /// thinking | streaming | complete | stopped | error
+  String status;
+  int feedback;
+  String? model;
+  String? error;
+  MsgSources? sources;
+  ToolUse? tool;
+  final DateTime createdAt;
+  List<MsgFile> files;
+
+  bool get isUser => role == 'user';
+
+  factory ChatMsg.fromJson(Map<String, dynamic> j) => ChatMsg(
+        id: j['id'] as String,
+        role: j['role'] as String,
+        content: (j['content'] as String?) ?? '',
+        status: (j['status'] as String?) == 'streaming' ? 'stopped' : (j['status'] as String? ?? 'complete'),
+        feedback: (j['feedback'] as num?)?.toInt() ?? 0,
+        model: j['model'] as String?,
+        createdAt: parseDate(j['createdAt']),
+        files: ((j['attachments'] as List?) ?? const []).map((f) => MsgFile.fromJson(Map<String, dynamic>.from(f as Map))).toList(),
+        sources: (j['usage'] is Map && (j['usage'] as Map)['sources'] is Map)
+            ? MsgSources.fromJson(Map<String, dynamic>.from((j['usage'] as Map)['sources'] as Map))
+            : null,
+        tool: (j['usage'] is Map && (j['usage'] as Map)['tool'] is Map)
+            ? ToolUse(((j['usage'] as Map)['tool'] as Map)['name'] as String, url: ((j['usage'] as Map)['tool'] as Map)['url'] as String?)
+            : null,
+      );
+}
+
+/// Drafts survive switching conversations within a session.
+final Map<String, String> chatDrafts = {};
+
+class ChatController extends ChangeNotifier {
+  ChatController(this._api, {this.conversationId});
+  final ApiClient _api;
+  String? conversationId;
+  String? title;
+  ChatTarget? target;
+  final List<ChatMsg> messages = [];
+  bool loading = false;
+  String? loadError;
+
+  /// Incognito chats are never stored server-side and the agent doesn't learn from them.
+  bool incognito = false;
+
+  /// True when the server reported this conversation is locked and needs a PIN unlock.
+  bool lockedOut = false;
+  bool locked = false;
+  http.Client? _client;
+  bool _stopRequested = false;
+  bool _disposed = false;
+
+  bool get isStreaming => _client != null;
+
+  FaceMood get mood {
+    if (messages.isEmpty) return FaceMood.idle;
+    final last = messages.last;
+    if (last.isUser) return FaceMood.idle;
+    return switch (last.status) {
+      'thinking' => FaceMood.thinking,
+      'streaming' => FaceMood.speaking,
+      'error' => FaceMood.error,
+      _ => last.feedback == 1 ? FaceMood.happy : FaceMood.idle,
+    };
+  }
+
+  void _notify() {
+    if (!_disposed) notifyListeners();
+  }
+
+  Future<void> load() async {
+    final id = conversationId;
+    if (id == null) return;
+    loading = true;
+    loadError = null;
+    lockedOut = false;
+    _notify();
+    try {
+      final data = await _api.get('/v1/conversations/$id/messages') as Map;
+      final conv = Map<String, dynamic>.from(data['conversation'] as Map);
+      title = conv['title'] as String?;
+      locked = (conv['locked'] as bool?) ?? false;
+      messages
+        ..clear()
+        ..addAll((data['messages'] as List).map((m) => ChatMsg.fromJson(Map<String, dynamic>.from(m as Map))));
+      target ??= ChatTarget(
+        agentId: conv['agentId'] as String?,
+        provider: conv['provider'] as String,
+        model: conv['model'] as String,
+        label: conv['model'] as String,
+      );
+    } on ApiException catch (e) {
+      if (e.status == 403 && e.message.toLowerCase().contains('locked')) {
+        lockedOut = true;
+      } else {
+        loadError = e.message;
+      }
+    } catch (e) {
+      loadError = errorText(e);
+    } finally {
+      loading = false;
+      _notify();
+    }
+  }
+
+  Future<void> setLocked(bool value) async {
+    final id = conversationId;
+    if (id == null) return;
+    await _api.patch('/v1/conversations/$id', {'locked': value});
+    locked = value;
+    _notify();
+  }
+
+  void setTarget(ChatTarget t) {
+    target = t;
+    t.saveAsLast();
+    _notify();
+  }
+
+  /// null = the agent's web-search setting decides; true/false forces it for this message.
+  Future<void> send(String text, {String? attachmentName, String? attachmentText, bool? webSearch, List<MsgFile> files = const []}) async {
+    final t = target;
+    if (t == null || isStreaming || text.trim().isEmpty) return;
+    final shown = attachmentName == null ? text.trim() : '${text.trim()}\n\n<attachment name="$attachmentName">\n</attachment>';
+    final history = incognito
+        ? messages.where((m) => m.status == 'complete' && m.content.trim().isNotEmpty).toList().reversed.take(20).toList().reversed
+            .map((m) => {'role': m.isUser ? 'user' : 'assistant', 'content': m.content}).toList()
+        : const <Map<String, String>>[];
+    final userMsg = ChatMsg(role: 'user', content: shown, files: files);
+    messages.add(userMsg);
+    final reply = ChatMsg(role: 'assistant', status: 'thinking', model: t.model);
+    messages.add(reply);
+    _stopRequested = false;
+    final client = http.Client();
+    _client = client;
+    _notify();
+
+    try {
+      final stream = _api.stream('/v1/chat', {
+        if (conversationId != null && !incognito) 'conversationId': conversationId,
+        if (conversationId == null && t.agentId != null) 'agentId': t.agentId,
+        if (conversationId == null && t.agentId == null) ...{'provider': t.provider, 'model': t.model},
+        'message': text.trim(),
+        if (attachmentName != null) 'attachment': {'name': attachmentName, 'text': attachmentText ?? ''},
+        if (webSearch != null) 'webSearch': webSearch,
+        if (files.isNotEmpty) 'attachmentIds': files.map((f) => f.id).toList(),
+        if (incognito) ...{'incognito': true, 'history': history},
+      }, client: client);
+      await for (final ev in stream) {
+        switch (ev.event) {
+          case 'meta':
+            if (!incognito) conversationId = ev.data['conversationId'] as String? ?? conversationId;
+            reply.id = ev.data['messageId'] as String?;
+            title = ev.data['title'] as String? ?? title;
+          case 'tool':
+            final name = ev.data['name'] as String? ?? '';
+            reply.tool = ToolUse(name, url: ev.data['url'] as String?, modifier: ev.data['modifier'] as String?);
+            if (name == 'regenerate') {
+              // The server replaced its previous answer: drop the command bubble and the old reply.
+              messages.remove(userMsg);
+              final replaced = ev.data['replacedMessageId'] as String?;
+              final before = messages.indexOf(reply) - 1;
+              if (replaced != null && messages.any((m) => m.id == replaced)) {
+                messages.removeWhere((m) => m.id == replaced);
+              } else if (before >= 0 && !messages[before].isUser) {
+                messages.removeAt(before);
+              }
+            }
+          case 'sources':
+            reply.sources = MsgSources.fromJson(ev.data);
+          case 'delta':
+            reply.status = 'streaming';
+            reply.content += (ev.data['text'] as String?) ?? '';
+          case 'done':
+            reply.status = (ev.data['status'] as String?) ?? 'complete';
+          case 'error':
+            reply.status = 'error';
+            reply.error = ev.data['message'] as String? ?? 'The model returned an error.';
+        }
+        _notify();
+      }
+      if (reply.status == 'thinking' || reply.status == 'streaming') {
+        reply.status = _stopRequested ? 'stopped' : 'error';
+        if (!_stopRequested) reply.error = 'The response ended unexpectedly. Try again.';
+      }
+    } catch (e) {
+      if (_stopRequested) {
+        reply.status = 'stopped';
+      } else {
+        reply.status = 'error';
+        reply.error = errorText(e);
+      }
+    } finally {
+      client.close();
+      _client = null;
+      _notify();
+    }
+  }
+
+  void stop() {
+    _stopRequested = true;
+    _client?.close();
+  }
+
+  /// Re-sends the user message that preceded a failed reply.
+  Future<void> retry(ChatMsg failed) async {
+    final i = messages.indexOf(failed);
+    if (i < 1 || isStreaming) return;
+    final question = messages[i - 1];
+    final text = question.content.replaceAll(RegExp(r'\n\n<attachment[\s\S]*</attachment>$'), '');
+    messages.removeRange(i - 1, i + 1);
+    _notify();
+    await send(text);
+  }
+
+  /// Returns what the agent learned: 'example', 'lesson' or null.
+  Future<String?> giveFeedback(ChatMsg msg, int value, {String? note}) async {
+    if (msg.id == null) return null;
+    final previous = msg.feedback;
+    msg.feedback = value;
+    _notify();
+    try {
+      final res = await _api.post('/v1/messages/${msg.id}/feedback', {'value': value, if (note != null && note.isNotEmpty) 'note': note}) as Map;
+      return res['learned'] as String?;
+    } catch (e) {
+      msg.feedback = previous;
+      _notify();
+      rethrow;
+    }
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _client?.close();
+    super.dispose();
+  }
+}

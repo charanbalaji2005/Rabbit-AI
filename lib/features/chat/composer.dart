@@ -1,0 +1,272 @@
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:speech_to_text/speech_to_text.dart';
+
+import '../../core/api_client.dart';
+import '../../core/theme.dart';
+import '../../core/util.dart';
+import '../../widgets/glass.dart';
+import '../../widgets/motion.dart';
+import 'attachments.dart';
+import 'chat_controller.dart';
+
+/// Floating Liquid Glass composer: attachments row, input, and a tools row.
+class Composer extends ConsumerStatefulWidget {
+  const Composer({
+    super.key,
+    required this.draftKey,
+    required this.target,
+    required this.streaming,
+    required this.onSend,
+    required this.onStop,
+    required this.onPickTarget,
+    this.onListeningChanged,
+    this.incognito = false,
+  });
+
+  final String draftKey;
+  final ChatTarget? target;
+  final bool streaming;
+  final bool incognito;
+  final void Function(String text, List<MsgFile> files, bool? webSearch) onSend;
+  final VoidCallback onStop;
+  final VoidCallback onPickTarget;
+  final ValueChanged<bool>? onListeningChanged;
+
+  @override
+  ConsumerState<Composer> createState() => _ComposerState();
+}
+
+class _ComposerState extends ConsumerState<Composer> {
+  late final TextEditingController _text = TextEditingController(text: chatDrafts[widget.draftKey] ?? '');
+  final _focus = FocusNode();
+  final _speech = SpeechToText();
+  final List<PendingFile> _files = [];
+  bool _listening = false;
+  bool _focused = false;
+  bool? _web;
+  String _beforeSpeech = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _text.addListener(() {
+      chatDrafts[widget.draftKey] = _text.text;
+      setState(() {});
+    });
+    _focus.addListener(() => setState(() => _focused = _focus.hasFocus));
+  }
+
+  @override
+  void dispose() {
+    for (final f in _files) {
+      f.client?.close();
+    }
+    _text.dispose();
+    _focus.dispose();
+    _speech.stop();
+    super.dispose();
+  }
+
+  bool get _uploading => _files.any((f) => f.status == 'uploading' || f.status == 'processing');
+  bool get _canSend => !widget.streaming && !_uploading && _text.text.trim().isNotEmpty;
+
+  void _send() {
+    if (widget.target == null) {
+      widget.onPickTarget();
+      return;
+    }
+    if (_uploading) {
+      showSnack(context, 'Wait for uploads to finish.');
+      return;
+    }
+    if (!_canSend) return;
+    final ready = _files.where((f) => f.status == 'ready').map((f) => f.asMsgFile!).toList();
+    widget.onSend(_text.text, ready, _web);
+    _text.clear();
+    chatDrafts.remove(widget.draftKey);
+    setState(() => _files.removeWhere((f) => f.status == 'ready'));
+  }
+
+  Future<void> _attach() async {
+    final result = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: uploadExtensions, withData: true, allowMultiple: true);
+    if (result == null || !mounted) return;
+    final api = ref.read(apiProvider);
+    for (final f in result.files.take(10 - _files.length)) {
+      if (f.bytes == null) continue;
+      if (f.size > 10 * 1024 * 1024) {
+        showSnack(context, '${f.name} is over 10 MB.');
+        continue;
+      }
+      final p = PendingFile(name: f.name, bytes: f.bytes!);
+      setState(() => _files.add(p));
+      uploadPending(api, p, () {
+        if (mounted) setState(() {});
+      });
+    }
+  }
+
+  Future<void> _toggleVoice() async {
+    if (_listening) {
+      await _speech.stop();
+      _setListening(false);
+      return;
+    }
+    final ok = await _speech.initialize(
+      onStatus: (s) {
+        if (s == 'done' || s == 'notListening') _setListening(false);
+      },
+      onError: (_) => _setListening(false),
+    );
+    if (!mounted) return;
+    if (!ok) {
+      showSnack(context, 'Voice input isn’t available. Check microphone permission.');
+      return;
+    }
+    _beforeSpeech = _text.text.isEmpty ? '' : '${_text.text.trimRight()} ';
+    _setListening(true);
+    await _speech.listen(onResult: (r) {
+      _text.text = '$_beforeSpeech${r.recognizedWords}';
+      _text.selection = TextSelection.collapsed(offset: _text.text.length);
+    });
+  }
+
+  void _setListening(bool v) {
+    if (!mounted || _listening == v) return;
+    setState(() => _listening = v);
+    widget.onListeningChanged?.call(v);
+  }
+
+  KeyEventResult _onKey(FocusNode node, KeyEvent e) {
+    final desktopLike = kIsWeb || const [TargetPlatform.macOS, TargetPlatform.windows, TargetPlatform.linux].contains(defaultTargetPlatform);
+    if (desktopLike && e is KeyDownEvent && e.logicalKey == LogicalKeyboardKey.enter && !HardwareKeyboard.instance.isShiftPressed) {
+      _send();
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final nx = context.nx;
+    final target = widget.target;
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 260),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(28),
+        boxShadow: _focused ? [BoxShadow(color: NxColors.purple.withValues(alpha: 0.18), blurRadius: 24, spreadRadius: 1)] : const [],
+      ),
+      child: GlowBorder(
+        active: _focused || widget.streaming,
+        radius: 28,
+        child: LiquidGlass(
+        radius: 28,
+        interactive: true,
+        padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          AnimatedSize(
+            duration: const Duration(milliseconds: 280),
+            curve: Curves.easeOutCubic,
+            child: _files.isEmpty
+                ? const SizedBox(width: double.infinity)
+                : SizedBox(
+                    height: 64,
+                    child: ListView(scrollDirection: Axis.horizontal, children: [
+                      for (final f in _files)
+                        PendingFileCard(
+                          key: ValueKey(f.localId),
+                          file: f,
+                          onRemove: () {
+                            setState(() => _files.remove(f));
+                            if (f.id != null) ref.read(apiProvider).delete('/v1/attachments/${f.id}').ignore();
+                          },
+                          onRetry: () => uploadPending(ref.read(apiProvider), f, () {
+                            if (mounted) setState(() {});
+                          }),
+                        ),
+                    ]),
+                  ),
+          ),
+          Focus(
+            onKeyEvent: _onKey,
+            child: TextField(
+              controller: _text,
+              focusNode: _focus,
+              minLines: 1,
+              maxLines: 7,
+              textInputAction: TextInputAction.newline,
+              keyboardType: TextInputType.multiline,
+              style: TextStyle(fontSize: 16, color: nx.ink),
+              decoration: InputDecoration(
+                hint: _text.text.isEmpty
+                    ? RotatingHint(
+                        hints: widget.incognito
+                            ? const ['Incognito: not saved, nothing learned', 'Ask anything privately']
+                            : const [
+                                'Ask Nexora anything…',
+                                'Attach a PDF, sheet, image or code',
+                                'Say “try again, but shorter” to regenerate',
+                                'Say “share this chat” for a public link',
+                                'Ask it to write an email for you',
+                              ],
+                        style: TextStyle(color: nx.faint, fontSize: 16),
+                      )
+                    : null,
+                filled: false,
+                border: InputBorder.none,
+                enabledBorder: InputBorder.none,
+                focusedBorder: InputBorder.none,
+                contentPadding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
+              ),
+            ),
+          ),
+          Row(children: [
+            LiquidIconButton(icon: Icons.add_rounded, tooltip: 'Attach files', onPressed: widget.streaming || _files.length >= 10 ? null : _attach),
+            Flexible(
+              child: LiquidPressable(
+                onTap: widget.onPickTarget,
+                radius: 14,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    Flexible(
+                      child: Text(target?.label ?? 'Choose agent or model', overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: nx.ink)),
+                    ),
+                    const SizedBox(width: 2),
+                    Icon(Icons.keyboard_arrow_down_rounded, size: 20, color: nx.ink),
+                  ]),
+                ),
+              ),
+            ),
+            const Spacer(),
+            LiquidIconButton(
+              icon: switch (_web) { null => Icons.travel_explore_rounded, true => Icons.public_rounded, false => Icons.public_off_rounded },
+              tooltip: switch (_web) { null => 'Web search: automatic', true => 'Web search: on', false => 'Web search: off' },
+              active: _web == true,
+              onPressed: () => setState(() => _web = switch (_web) { null => true, true => false, false => null }),
+            ),
+            LiquidIconButton(
+              icon: _listening ? Icons.graphic_eq_rounded : Icons.mic_none_rounded,
+              tooltip: _listening ? 'Stop voice input' : 'Voice input',
+              active: _listening,
+              onPressed: widget.streaming ? null : _toggleVoice,
+            ),
+            const SizedBox(width: 4),
+            SendOrb(streaming: widget.streaming, enabled: _canSend, onSend: _send, onStop: widget.onStop),
+          ]),
+        ]),
+      ),
+      ),
+    );
+  }
+}
+
+/// Kept for older call sites.
+class Attachment {
+  const Attachment(this.name, this.text);
+  final String name;
+  final String text;
+}

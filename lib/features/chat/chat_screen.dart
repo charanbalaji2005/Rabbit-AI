@@ -1,0 +1,517 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../core/api_client.dart';
+import '../../core/theme.dart';
+import '../../core/util.dart';
+import '../../widgets/common.dart';
+import '../../widgets/dot_face.dart';
+import '../agents/agents_repository.dart';
+import '../auth/auth_repository.dart';
+import 'chat_controller.dart';
+import 'composer.dart';
+import 'message_view.dart';
+import 'model_picker.dart';
+import '../../widgets/motion.dart';
+import '../../widgets/glass.dart';
+import 'chat_lock.dart';
+
+class ChatScreen extends ConsumerStatefulWidget {
+  const ChatScreen({super.key, this.conversationId, this.agentId});
+  final String? conversationId;
+  final String? agentId;
+  @override
+  ConsumerState<ChatScreen> createState() => _ChatScreenState();
+}
+
+class _ChatScreenState extends ConsumerState<ChatScreen> {
+  late final ChatController _chat = ChatController(ref.read(apiProvider), conversationId: widget.conversationId);
+  final _scroll = ScrollController();
+  bool _stickToBottom = true;
+  bool _listening = false;
+
+  /// New-chat cinematic state, per conversation: it plays on the first message of a
+  /// genuinely new chat only (this screen instance), never for later messages or reopened chats.
+  bool _cinematicDone = false;
+  int _cinematic = 0;
+  bool _showJump = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _chat.addListener(_onChat);
+    _scroll.addListener(_onScroll);
+    _init();
+  }
+
+  Future<void> _init() async {
+    if (widget.conversationId != null) {
+      await _chat.load();
+      final agentId = _chat.target?.agentId;
+      if (agentId != null) {
+        try {
+          final agent = await ref.read(agentsRepositoryProvider).get(agentId);
+          _chat.target = ChatTarget.agent(agent);
+        } catch (_) {/* agent deleted: keep the model */}
+      }
+      _jumpToBottom();
+      return;
+    }
+    final repo = ref.read(agentsRepositoryProvider);
+    try {
+      if (widget.agentId != null) {
+        _chat.setTarget(ChatTarget.agent(await repo.get(widget.agentId!)));
+        return;
+      }
+      final last = await ChatTarget.loadLast();
+      if (last != null) {
+        _chat.setTarget(last);
+        return;
+      }
+      final agents = await repo.list();
+      if (agents.isNotEmpty) {
+        _chat.setTarget(ChatTarget.agent(agents.first));
+        return;
+      }
+      final cat = await repo.catalog();
+      final model = cat.models.where((m) => m.available).firstOrNull;
+      if (model != null) _chat.setTarget(ChatTarget.model(model));
+    } catch (_) {/* user picks manually */}
+  }
+
+  void _onChat() {
+    if (!mounted) return;
+    setState(() {});
+    if (_stickToBottom) WidgetsBinding.instance.addPostFrameCallback((_) => _jumpToBottom());
+  }
+
+  void _onScroll() {
+    if (!_scroll.hasClients) return;
+    final distance = _scroll.position.maxScrollExtent - _scroll.position.pixels;
+    _stickToBottom = distance < 80;
+    final show = distance > 400;
+    if (show != _showJump) setState(() => _showJump = show);
+  }
+
+  void _jumpToBottom({bool animate = false}) {
+    if (!_scroll.hasClients) return;
+    final max = _scroll.position.maxScrollExtent;
+    if (animate) {
+      _scroll.animateTo(max, duration: const Duration(milliseconds: 300), curve: Curves.easeOut);
+    } else {
+      _scroll.jumpTo(max);
+    }
+  }
+
+  @override
+  void dispose() {
+    _chat.removeListener(_onChat);
+    _scroll.dispose();
+    _chat.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pickTarget() async {
+    if (_chat.messages.isNotEmpty) {
+      showSnack(context, 'Start a new chat to switch agent or model.');
+      return;
+    }
+    final t = await showTargetPicker(context, current: _chat.target);
+    if (t != null) _chat.setTarget(t);
+  }
+
+  void _send(String text, List<MsgFile> files, [bool? webSearch]) {
+    _stickToBottom = true;
+    final firstOfNewChat = !_cinematicDone && _chat.messages.isEmpty && _chat.conversationId == null && widget.conversationId == null;
+    if (firstOfNewChat) {
+      _cinematicDone = true;
+      setState(() => _cinematic++);
+    }
+    _chat.send(text, files: files, webSearch: webSearch);
+  }
+
+  Future<void> _toggleLock() async {
+    final lock = ref.read(chatLockProvider);
+    try {
+      if (!_chat.locked) {
+        if (!await lock.hasPin()) {
+          if (!mounted || !await setupPin(context, ref)) return;
+        }
+        await _chat.setLocked(true);
+        if (mounted) showSnack(context, 'Chat locked. It’s hidden from History until you unlock it.');
+      } else {
+        if (!mounted || !await ensureUnlocked(context, ref)) return;
+        await _chat.setLocked(false);
+        if (mounted) showSnack(context, 'Chat unlocked.');
+      }
+    } catch (e) {
+      if (mounted) showSnack(context, errorText(e));
+    }
+  }
+
+  Future<void> _unlockAndLoad() async {
+    if (await ensureUnlocked(context, ref)) await _chat.load();
+  }
+
+  Future<void> _feedback(ChatMsg msg, int value) async {
+    String? note;
+    if (value == -1 && _chat.target?.isAgent == true) {
+      note = await _askCorrection();
+      if (note == null) return;
+    }
+    try {
+      final learned = await _chat.giveFeedback(msg, value, note: note);
+      if (!mounted) return;
+      final name = _chat.target?.agentName ?? 'Your agent';
+      showSnack(
+        context,
+        switch (learned) {
+          'example' => 'Saved as an approved example. $name will match this style.',
+          'lesson' => 'Lesson noted. $name will remember this correction.',
+          _ => value == 0 ? 'Feedback removed.' : 'Thanks for the feedback.',
+        },
+      );
+    } catch (e) {
+      if (mounted) showSnack(context, errorText(e));
+    }
+  }
+
+  Future<String?> _askCorrection() {
+    final c = TextEditingController();
+    return showLiquidDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Teach a correction'),
+        content: SizedBox(
+          width: 420,
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('What should the agent do differently next time? It turns this into a lesson it remembers.'),
+            const SizedBox(height: 14),
+            TextField(
+              controller: c,
+              autofocus: true,
+              minLines: 2,
+              maxLines: 5,
+              maxLength: 1000,
+              decoration: const InputDecoration(hintText: 'e.g. Use TypeScript, not JavaScript, and keep answers short.'),
+            ),
+          ]),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(ctx, ''), child: const Text('Skip')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, c.text.trim()), child: const Text('Teach')),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final user = ref.watch(authControllerProvider).valueOrNull;
+    final palette = DotPalette.of(_chat.target?.agentColor);
+    final style = AvatarStyle.of(_chat.target?.avatarStyle);
+    if (_chat.loading) return const Center(child: ShimmerBars(lines: 4));
+    if (_chat.loadError != null) return ErrorView(message: _chat.loadError!, onRetry: _chat.load);
+    if (_chat.lockedOut) {
+      return EmptyState(
+        title: 'This chat is locked',
+        message: 'Unlock with your PIN or fingerprint to read it.',
+        action: DepthButton(onPressed: _unlockAndLoad, height: 46, child: const Row(mainAxisSize: MainAxisSize.min, children: [Icon(Icons.lock_open_rounded, size: 18), SizedBox(width: 8), Text('Unlock')])),
+      );
+    }
+
+    final composer = Composer(
+      draftKey: _chat.conversationId ?? 'new',
+      target: _chat.target,
+      streaming: _chat.isStreaming,
+      onSend: _send,
+      onStop: _chat.stop,
+      onPickTarget: _pickTarget,
+      onListeningChanged: (v) => setState(() => _listening = v),
+      incognito: _chat.incognito,
+    );
+
+    final body = AnimatedSwitcher(
+      duration: const Duration(milliseconds: 350),
+      switchInCurve: Curves.easeOutCubic,
+      child: _chat.messages.isEmpty
+          ? _Welcome(
+              key: const ValueKey('welcome'),
+              firstName: user?.firstName ?? '',
+              target: _chat.target,
+              mood: _listening ? FaceMood.listening : FaceMood.idle,
+              palette: palette,
+              style: style,
+              composer: composer,
+              incognito: _chat.incognito,
+              onIncognito: (v) => setState(() => _chat.incognito = v),
+              onSuggestion: (s) => _chat.target == null ? _pickTarget() : _send(s, const []),
+            )
+          : Stack(key: const ValueKey('chat'), children: [
+              Column(children: [
+                if (_chat.incognito || _chat.conversationId != null)
+                  PageBody(
+                    maxWidth: 800,
+                    child: Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Row(children: [
+                        if (_chat.incognito)
+                          const _Badge(icon: Icons.visibility_off_rounded, label: 'Incognito · not saved')
+                        else if (_chat.locked)
+                          const _Badge(icon: Icons.lock_rounded, label: 'Locked chat'),
+                        const Spacer(),
+                        if (!_chat.incognito && _chat.conversationId != null)
+                          LiquidIconButton(
+                            icon: _chat.locked ? Icons.lock_rounded : Icons.lock_open_rounded,
+                            tooltip: _chat.locked ? 'Unlock chat' : 'Lock chat',
+                            active: _chat.locked,
+                            onPressed: _toggleLock,
+                          ),
+                      ]),
+                    ),
+                  ),
+                Expanded(
+                  child: ListView.separated(
+                    controller: _scroll,
+                    padding: const EdgeInsets.fromLTRB(0, 20, 0, 24),
+                    itemCount: _chat.messages.length,
+                    separatorBuilder: (_, __) => const SizedBox(height: 22),
+                    itemBuilder: (context, i) {
+                      final m = _chat.messages[i];
+                      final newDay = i == 0 || dayLabel(_chat.messages[i - 1].createdAt) != dayLabel(m.createdAt);
+                      return PageBody(
+                        maxWidth: 800,
+                        child: Column(children: [
+                          if (newDay)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 14),
+                              child: Center(
+                                child: LiquidGlass(
+                                  radius: 999,
+                                  blur: 10,
+                                  shadow: false,
+                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+                                  child: Text(dayLabel(m.createdAt), style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: context.nx.muted)),
+                                ),
+                              ),
+                            ),
+                          MessageView(
+                          msg: m,
+                          palette: palette,
+                          style: style,
+                          isAgent: _chat.target?.isAgent ?? false,
+                          onRetry: () => _chat.retry(m),
+                          onFeedback: (v) => _feedback(m, v),
+                        ),
+                        ]),
+                      );
+                    },
+                  ),
+                ),
+                PageBody(maxWidth: 800, child: Padding(padding: const EdgeInsets.only(bottom: 16), child: SafeArea(top: false, child: composer))),
+              ]),
+              if (_showJump)
+                Positioned(
+                  right: 0,
+                  left: 0,
+                  bottom: 150,
+                  child: Center(
+                    child: CircleControl(
+                      size: 40,
+                      tooltip: 'Scroll to latest',
+                      onTap: () {
+                        _stickToBottom = true;
+                        _jumpToBottom(animate: true);
+                      },
+                      child: const Icon(Icons.arrow_downward_rounded, size: 20),
+                    ),
+                  ),
+                ),
+            ]),
+    );
+
+    return CinematicStage(trigger: _cinematic, originAt: const Alignment(0, -0.38), child: body);
+  }
+}
+
+class _Badge extends StatelessWidget {
+  const _Badge({required this.icon, required this.label});
+  final IconData icon;
+  final String label;
+  @override
+  Widget build(BuildContext context) => Reveal(
+        child: LiquidGlass(
+          radius: 999,
+          blur: 12,
+          shadow: false,
+          tint: const Color(0xFF121214).withValues(alpha: 0.82),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Icon(icon, size: 14, color: Colors.white),
+            const SizedBox(width: 6),
+            Text(label, style: const TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.w600)),
+          ]),
+        ),
+      );
+}
+
+class _Welcome extends StatelessWidget {
+  const _Welcome({
+    super.key,
+    required this.firstName,
+    required this.target,
+    required this.mood,
+    required this.palette,
+    required this.composer,
+    required this.onSuggestion,
+    this.style = AvatarStyle.sphere,
+    this.incognito = false,
+    this.onIncognito,
+  });
+
+  final String firstName;
+  final ChatTarget? target;
+  final FaceMood mood;
+  final DotPalette palette;
+  final AvatarStyle style;
+  final Widget composer;
+  final ValueChanged<String> onSuggestion;
+  final bool incognito;
+  final ValueChanged<bool>? onIncognito;
+
+  List<String> get _suggestions => target?.isAgent == true
+      ? const [
+          'What have you learned about how I like to work?',
+          'Summarize what’s in your knowledge base.',
+          'Ask me three questions so you can help me better.',
+          'Draft a plan for my next task.',
+        ]
+      : const [
+          'Help me build something.',
+          'Analyze a document.',
+          'Research a topic.',
+          'Teach my AI agent something new.',
+          'Write an email for me.',
+        ];
+
+  @override
+  Widget build(BuildContext context) {
+    final nx = context.nx;
+    return LayoutBuilder(builder: (context, c) {
+      final faceSize = (c.maxHeight * 0.2).clamp(96.0, 170.0);
+      return SingleChildScrollView(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(minHeight: c.maxHeight),
+          child: PageBody(
+            maxWidth: 800,
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              SizedBox(height: c.maxHeight * 0.06),
+              Reveal(
+                child: Row(children: [
+                  if (firstName.isNotEmpty) GradientText('Hi, $firstName', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                  const Spacer(),
+                  LiquidPressable(
+                    onTap: onIncognito == null ? null : () => onIncognito!(!incognito),
+                    radius: 999,
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 300),
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(999),
+                        color: incognito ? const Color(0xFF121214) : Colors.white.withValues(alpha: 0.5),
+                        border: Border.all(color: incognito ? Colors.white24 : nx.border),
+                      ),
+                      child: Row(mainAxisSize: MainAxisSize.min, children: [
+                        Icon(incognito ? Icons.visibility_off_rounded : Icons.visibility_outlined, size: 16, color: incognito ? Colors.white : nx.ink),
+                        const SizedBox(width: 6),
+                        Text(incognito ? 'Incognito on' : 'Incognito', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: incognito ? Colors.white : nx.ink)),
+                      ]),
+                    ),
+                  ),
+                ]),
+              ),
+              const SizedBox(height: 14),
+              Reveal(
+                index: 1,
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 300),
+                  child: Text(
+                    incognito ? 'Incognito chat' : 'Intelligence that adapts to you.',
+                    key: ValueKey(incognito),
+                    style: context.text.displaySmall?.copyWith(fontSize: 32, fontWeight: FontWeight.w800, letterSpacing: -1.1, color: nx.ink),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Reveal(
+                index: 2,
+                child: Text(
+                  incognito
+                      ? 'Not saved to History, and your agent won’t learn from it.'
+                      : target?.isAgent == true
+                          ? 'Ask anything, explore ideas, or put ${target!.agentName} to work.'
+                          : 'Ask anything, explore ideas, or put your agents to work.',
+                  style: TextStyle(color: nx.muted, fontSize: 16),
+                ),
+              ),
+              SizedBox(height: c.maxHeight * 0.04),
+              Center(child: DotFace(size: faceSize, mood: incognito ? FaceMood.idle : mood, palette: incognito ? DotPalette.graphite : palette, style: style)),
+              SizedBox(height: c.maxHeight * 0.06),
+              SizedBox(
+                height: 104,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  itemCount: _suggestions.length,
+                  separatorBuilder: (_, __) => const SizedBox(width: 10),
+                  itemBuilder: (context, i) => Reveal(index: 3 + i, child: _SuggestionCard(text: _suggestions[i], onTap: () => onSuggestion(_suggestions[i]))),
+                ),
+              ),
+              const SizedBox(height: 12),
+              SafeArea(top: false, child: Padding(padding: const EdgeInsets.only(bottom: 16), child: composer)),
+            ]),
+          ),
+        ),
+      );
+    });
+  }
+}
+
+class _SuggestionCard extends StatelessWidget {
+  const _SuggestionCard({required this.text, required this.onTap});
+  final String text;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final nx = context.nx;
+    return Container(
+      width: 158,
+      padding: const EdgeInsets.all(1.2),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(18),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [NxColors.accentBlue.withValues(alpha: 0.8), NxColors.accentPink.withValues(alpha: 0.6), NxColors.accentLavender],
+        ),
+      ),
+      child: Material(
+        color: nx.surface,
+        borderRadius: BorderRadius.circular(17),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(17),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 12, 10, 8),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Expanded(child: Text(text, maxLines: 3, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14, height: 1.3))),
+              Align(alignment: Alignment.bottomRight, child: Icon(Icons.arrow_upward_rounded, size: 18, color: nx.muted)),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+}
