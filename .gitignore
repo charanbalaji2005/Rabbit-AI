@@ -59,6 +59,7 @@ dist/
 build/
 
 # Android
+**/.kotlin/
 **/android/.gradle/
 **/android/local.properties
 **/android/**/build/
