@@ -118,6 +118,13 @@ export function parseModelGrade(raw: string): ModelGrade {
   return modelSchema.parse(JSON.parse(raw.slice(start, end + 1)));
 }
 
+/** Strong, JSON-reliable free models, best first. Anything else on the free list is the fallback. */
+export const GRADER_PREFERENCE = ["openai/gpt-oss-120b", "llama-3.3-70b-versatile", "gemini-2.5-flash", "qwen/qwen3-32b", "gpt-4.1-mini"];
+
+export function pickGraderModel<T extends { id: string; provider: string }>(models: T[]): T | undefined {
+  return GRADER_PREFERENCE.map((id) => models.find((m) => m.id === id)).find(Boolean) ?? models.find((m) => m.provider === "free") ?? models[0];
+}
+
 const inputFor = (resume: string, jd?: string | null) =>
   `RESUME:\n${resume.slice(0, 9000)}${jd ? `\n\nJOB DESCRIPTION:\n${jd.slice(0, 4000)}` : ""}`;
 
@@ -141,10 +148,13 @@ export async function gradeResume(db: DB, env: Env, opts: {
     ctx.examples = rankByOverlap(examples, (e) => e.input, opts.resumeText.slice(0, 3000), 2).map((e) => ({ input: e.input.slice(0, 1500), output: e.output }));
     system = `${buildSystemPrompt(opts.agent, ctx)}\n\n${RUBRIC}\nWhen your past corrected grades are shown above, calibrate your scores to them.`;
   } else {
-    provider = "free";
+    // Pick the model together with its own provider: the free list mixes Groq, Gemini and OpenAI,
+    // and sending one provider's model id to another fails (e.g. a Gemini id to Groq → 404).
     const models = await freeModels(env);
-    model = models.find((m) => m.id === "llama-3.3-70b-versatile")?.id ?? models[0]?.id ?? "";
-    if (!model) throw new HttpError(503, "No model available for grading. Choose an agent, or enable the free tier.");
+    const pick = pickGraderModel(models);
+    if (!pick) throw new HttpError(503, "No model available for grading. Choose an agent, or enable the free tier.");
+    provider = pick.provider;
+    model = pick.id;
   }
   if (isFreeProvider(provider)) await consumeFree(db, env, opts.userId);
   const creds = await resolveCredentials(db, env, opts.userId, provider);

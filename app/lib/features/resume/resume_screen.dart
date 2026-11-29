@@ -180,16 +180,15 @@ class _ResumeScreenState extends ConsumerState<ResumeScreen> {
               const SizedBox(height: 12),
               TextField(controller: _gh, decoration: const InputDecoration(labelText: 'Candidate’s GitHub username (optional)', prefixText: '@')),
               const SizedBox(height: 12),
-              DropdownButtonFormField<String?>(
-                value: _agentId,
-                isExpanded: true,
-                borderRadius: BorderRadius.circular(18),
-                decoration: const InputDecoration(labelText: 'Grader'),
+              const SizedBox(height: 6),
+              GlassSelectField<String>(
+                label: 'Grader',
+                value: _agentId ?? '',
                 items: [
-                  const DropdownMenuItem(value: null, child: Text('Quick grade (free model, doesn’t learn)', maxLines: 1, overflow: TextOverflow.ellipsis)),
-                  for (final a in agents) DropdownMenuItem(value: a.id, child: Text('${a.name} · learns from corrections', maxLines: 1, overflow: TextOverflow.ellipsis)),
+                  const GlassMenuItem(value: '', icon: Icons.bolt_rounded, label: 'Quick grade', subtitle: 'Free model · doesn’t learn'),
+                  for (final a in agents) GlassMenuItem(value: a.id, icon: Icons.school_rounded, label: a.name, subtitle: 'Learns from your corrections', accent: true),
                 ],
-                onChanged: (v) => setState(() => _agentId = v),
+                onChanged: (v) => setState(() => _agentId = v.isEmpty ? null : v),
               ),
               if (agents.isEmpty)
                 Align(

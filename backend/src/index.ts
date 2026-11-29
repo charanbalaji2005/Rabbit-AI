@@ -5,7 +5,7 @@ import { secureHeaders } from "hono/secure-headers";
 import { allowedOrigins, createAuth, resetPasswordPage } from "./auth";
 import { getDb } from "./db/client";
 import type { AppEnv } from "./env";
-import { HttpError } from "./lib/errors";
+import { HttpError, ProviderError, providerErrorMessage } from "./lib/errors";
 import { rateLimit, requireSession } from "./middleware/session";
 import { agentsRoute } from "./routes/agents";
 import { chat } from "./routes/chat";
@@ -27,6 +27,7 @@ import { adminApp } from "./routes/admin";
 import { emailPrefs, emailPublic } from "./routes/email";
 import { getSettings } from "./services/settings";
 import { mobileOAuth } from "./routes/mobile-oauth";
+import { cliLogin } from "./routes/cli-login";
 
 const app = new Hono<AppEnv>();
 
@@ -62,6 +63,7 @@ app.on(["GET", "POST"], "/api/auth/*", async (c) => {
   return createAuth(c.env, c.get("db")).handler(c.req.raw);
 });
 app.route("/auth/mobile", mobileOAuth);
+app.get("/cli/login", cliLogin);
 app.get("/s/:token", sharePage);
 app.get("/.well-known/assetlinks.json", assetLinks);
 app.route("/api/share", shareApi);
@@ -91,6 +93,11 @@ app.route("/admin/api", adminApp);
 app.notFound((c) => c.json({ error: "Not found" }, 404));
 app.onError((err, c) => {
   if (err instanceof HttpError) return c.json({ error: err.message }, err.status);
+  // An AI provider failed (rate limit, unknown model, bad key…): say so instead of a generic 500.
+  if (err instanceof ProviderError) {
+    console.error("provider error", err.status, err.message.slice(0, 200));
+    return c.json({ error: providerErrorMessage(err.status, "The AI provider") }, err.status === 429 ? 429 : 502);
+  }
   // Never return internals; log only the error type and message (no headers, no bodies).
   console.error("unhandled", err.name, err.message.slice(0, 200));
   return c.json({ error: "Something went wrong on our side." }, 500);

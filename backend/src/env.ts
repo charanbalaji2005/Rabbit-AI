@@ -20,7 +20,7 @@ export interface Env {
   RESEND_API_KEY?: string;
   /** Server-owned Groq key that powers the free tier. */
   GROQ_API_KEY?: string;
-  /** Groq model new chats default to (default: llama-3.3-70b-versatile). */
+  /** Groq model new chats default to (default: openai/gpt-oss-120b). */
   GROQ_DEFAULT_MODEL?: string;
   /** Server-owned Gemini key: free Gemini models (and image understanding) for all users. */
   GEMINI_API_KEY?: string;

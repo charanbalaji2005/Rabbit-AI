@@ -1,5 +1,6 @@
 import type { Env } from "../env";
 import { looksTimeSensitive } from "./websearch";
+import { serverKey } from "./key-pool";
 
 export type ToolName = "none" | "web_search" | "github_search" | "regenerate" | "share" | "unshare";
 
@@ -71,11 +72,13 @@ export async function smallModel(env: Env, system: string, user: string, maxToke
       const r = (await env.AI.run("@cf/meta/llama-3.1-8b-instruct" as Parameters<Ai["run"]>[0], { messages, max_tokens: maxTokens, temperature: 0 } as never)) as { response?: string };
       if (r.response) return r.response;
     }
-    if (env.GROQ_API_KEY) {
+    const groqKey = await serverKey(env, "groq");
+    if (groqKey) {
       const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
         method: "POST",
-        headers: { Authorization: `Bearer ${env.GROQ_API_KEY}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ model: "llama-3.1-8b-instant", messages, max_tokens: maxTokens, temperature: 0, response_format: { type: "json_object" } }),
+        headers: { Authorization: `Bearer ${groqKey}`, "Content-Type": "application/json" },
+        // llama-3.1-8b-instant was retired by Groq; gpt-oss-20b is fast and reliable at JSON with low reasoning.
+        body: JSON.stringify({ model: "openai/gpt-oss-20b", messages, max_tokens: Math.max(maxTokens, 160), temperature: 0, reasoning_effort: "low", response_format: { type: "json_object" } }),
         signal: AbortSignal.timeout(4000),
       });
       if (res.ok) return ((await res.json()) as { choices: { message: { content: string } }[] }).choices[0]?.message.content ?? null;

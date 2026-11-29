@@ -5,16 +5,18 @@ import type { Env } from "../env";
 import { decryptSecret } from "../lib/crypto";
 import { HttpError } from "../lib/errors";
 import type { Credentials } from "../providers/types";
+import { POOL_OF, hasServerKey } from "./key-pool";
 
 export const vaultAad = (userId: string, provider: string) => `nexora:v1:${userId}:${provider}`;
 
 /** Decrypts the user's key for a provider in memory, only for the duration of a request. */
 export async function resolveCredentials(db: DB, env: Env, userId: string, provider: string): Promise<Credentials> {
   if (provider === "nexora") return { apiKey: "" };
-  if (provider === "free" || provider === "free-gemini" || provider === "free-openai") {
-    const key = provider === "free" ? env.GROQ_API_KEY : provider === "free-gemini" ? env.GEMINI_API_KEY : env.OPENAI_API_KEY;
-    if (!key) throw new HttpError(503, "This free model isn't enabled on this server. Add your own key in Provider keys.");
-    return { apiKey: key };
+  const pool = POOL_OF[provider];
+  if (pool) {
+    // The pooled adapter picks the actual key per request (with failover); nothing to resolve here.
+    if (!(await hasServerKey(env, pool))) throw new HttpError(503, "This free model isn't enabled on this server. Add your own key in Provider keys.");
+    return { apiKey: "server-pool" };
   }
   const [row] = await db.select().from(providerKeys)
     .where(and(eq(providerKeys.userId, userId), eq(providerKeys.provider, provider))).limit(1);

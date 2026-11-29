@@ -128,3 +128,27 @@ byModel: [{ provider, model, count }], bySource: [{ source, count }] }` (`byDay`
 
 Account emails sent automatically: a 6-digit sign-up code for email + password accounts (no session until it's confirmed),
 a welcome email after verification (or on first Google sign-in), and password reset.
+
+## Server AI keys (key pool with automatic failover)
+
+The server's own keys for the free tier: `groq`, `gemini`, `openai`. Each provider has a pool of keys tried in priority
+order. The key from the environment (`GROQ_API_KEY` / `GEMINI_API_KEY` / `OPENAI_API_KEY`) is always the last fallback.
+With auto-switch on, a key that fails with a rate limit (429) or quota/billing error rests for a while (`cooldown`), and
+one the provider rejects (401/403) is marked `invalid`. The request is retried on the next key, so users don't see an
+error. With auto-switch off, only the active (first) key is used.
+
+`KeyRow = { id, label, keyHint, priority, enabled, status: "active"|"cooldown"|"invalid", cooldownUntil, lastError, lastErrorAt,
+lastUsedAt, successCount, failureCount, createdAt, isActive }`. `isActive` marks the key currently serving requests.
+Keys are encrypted at rest and never returned, only `keyHint` (`gsk…a1B2`).
+
+- `GET /server-keys` → `{ autoFailover, providers: [{ provider, label, envKey: { configured, keyHint, status, cooldownUntil, lastError, isActive },
+  keys: [KeyRow] }] }`. Keys are ordered by priority, active first.
+- `POST /server-keys` `{ provider, label, apiKey, makeActive?: boolean }` **[owner] [elevated]** → `{ key: KeyRow }`. The key is
+  tested with the provider first; a key that fails the test returns 422 with the provider's reason.
+- `POST /server-keys/:id/activate` **[owner]** → `{ ok }`. Moves the key to the top, enables it and clears cooldown/invalid.
+- `POST /server-keys/:id/test` → `{ ok, message }`. A live check that also updates the key's status.
+- `PATCH /server-keys/:id` `{ label?, enabled? }` **[owner]** → `{ ok }`.
+- `DELETE /server-keys/:id` **[owner] [elevated]** → `{ ok }`.
+- `PUT /server-keys/settings` `{ autoFailover: boolean }` **[owner] [elevated]** → `{ autoFailover }`.
+
+Every change is written to the audit log (`server_key.*`).

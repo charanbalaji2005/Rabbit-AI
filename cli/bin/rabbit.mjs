@@ -12,7 +12,7 @@ const VERSION = "2.0.0";
 const args = argv.slice(2);
 const has = (f) => args.includes(f);
 const flagValue = (name) => { const i = args.indexOf(`--${name}`); return i >= 0 ? args[i + 1] : undefined; };
-const BOOL_FLAGS = new Set(["--json", "--raw", "--incognito", "--no-effects", "--google", "--github", "--email", "--quiet", "--help", "--version"]);
+const BOOL_FLAGS = new Set(["--json", "--raw", "--incognito", "--no-effects", "--web", "--google", "--github", "--email", "--quiet", "--help", "--version"]);
 const positional = args.filter((a, i) => !a.startsWith("--") && !(i > 0 && args[i - 1].startsWith("--") && !BOOL_FLAGS.has(args[i - 1])));
 const [cmd, sub, arg] = positional;
 
@@ -23,7 +23,8 @@ const section = (t) => `\n${gradient(t)}`;
 const row = (k, v) => `  ${brand(k.padEnd(34))} ${c.dim(v)}`;
 const HELP = [
   section("Account"),
-  row("rabbit login", "sign in: Google, GitHub, or email + password"),
+  row("rabbit login", "sign in: browser, Google, GitHub, or email + password"),
+  row("rabbit login --web", "open the Rabbit AI sign-in page in your browser"),
   row("rabbit login --google | --github", "browser sign-in with the website's Google / GitHub"),
   row("rabbit signup", "create a Rabbit AI account"),
   row("rabbit logout", "sign out on this machine"),
@@ -68,7 +69,7 @@ async function main() {
       if (!config.sessionToken()) await ensureLogin();
       return chat({ quiet: false });
     case "login": {
-      const method = has("--google") ? "google" : has("--github") ? "github" : has("--email") ? "email" : sub;
+      const method = has("--web") ? "web" : has("--google") ? "google" : has("--github") ? "github" : has("--email") ? "email" : sub;
       if (config.sessionToken() && !method) {
         const who = cfg.session?.user;
         console.log(c.dim(`Already signed in as ${who?.email ?? "an account"}. Signing in again replaces it.`));
