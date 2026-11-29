@@ -20,7 +20,7 @@ export interface Env {
   RESEND_API_KEY?: string;
   /** Server-owned Groq key that powers the free tier. */
   GROQ_API_KEY?: string;
-  /** Groq model new chats default to (default: llama-3.3-70b-versatile). */
+  /** Groq model new chats default to (default: openai/gpt-oss-120b). */
   GROQ_DEFAULT_MODEL?: string;
   /** Server-owned Gemini key: free Gemini models (and image understanding) for all users. */
   GEMINI_API_KEY?: string;
@@ -35,10 +35,14 @@ export interface Env {
   ADMIN_ENABLED?: string;
   /** Comma-separated emails promoted to owner on their first admin sign-in. */
   ADMIN_OWNER_EMAILS?: string;
+  /** First-time admin password for owners, used instead of a setup code until they enrol an authenticator. */
+  ADMIN_DEFAULT_PASSWORD?: string;
   /** Comma-separated browser origins allowed to call the admin API (the admin web app). */
   ADMIN_ORIGINS?: string;
   /** Optional comma-separated client IPs allowed to reach the admin API. Empty = any IP. */
   ADMIN_IP_ALLOWLIST?: string;
+  /** Comma-separated client-IP headers for rate limiting (default: cf-connecting-ip,true-client-ip,x-real-ip). */
+  AUTH_IP_HEADERS?: string;
   /** Android app id for App Links (default com.rabbitai.app). */
   ANDROID_PACKAGE?: string;
   /** Comma-separated SHA-256 signing-cert fingerprints of the Android app (enables App Links for /s/ share links). */

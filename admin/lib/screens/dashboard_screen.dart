@@ -47,7 +47,7 @@ class SectionCard extends StatelessWidget {
   Widget build(BuildContext context) => GlassCard(
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
-            if (icon != null) ...[Icon(icon, size: 18, color: Brand.indigo), const SizedBox(width: 8)],
+            if (icon != null) ...[Icon(icon, size: 18, color: context.ac.ink), const SizedBox(width: 8)],
             Expanded(child: Text(title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15.5))),
             ?trailing,
           ]),
@@ -86,6 +86,7 @@ class DashboardScreen extends ConsumerWidget {
         ];
         final byProvider = asList(usage['byProvider']);
         final top = asList(d['topUsers']);
+        final signIn = asList(d['signInMethods']);
         final limit = asInt(free['dailyLimit']);
         return PageScroll(children: [
           PageHeader('Welcome back${admin == null ? '' : ', ${admin.name.split(' ').first}'}',
@@ -142,6 +143,20 @@ class DashboardScreen extends ConsumerWidget {
               Reveal(
                 index: 10,
                 child: SectionCard(
+                  title: 'Sign-in methods',
+                  icon: Icons.login_rounded,
+                  child: signIn.isEmpty
+                      ? const EmptyView('No accounts yet')
+                      : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          BreakdownList(items: [for (final m in signIn) (signInMethod('${m['provider']}').$1, asInt(m['users']))]),
+                          const SizedBox(height: 8),
+                          Text('Users per method. One user can have several.', style: TextStyle(color: context.ac.faint, fontSize: 12)),
+                        ]),
+                ),
+              ),
+              Reveal(
+                index: 11,
+                child: SectionCard(
                   title: 'Most active users',
                   icon: Icons.emoji_events_rounded,
                   child: top.isEmpty
@@ -165,11 +180,11 @@ class DashboardScreen extends ConsumerWidget {
                 ),
               ),
             ];
-            if (c.maxWidth > 1100) {
-              return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                for (final (i, w) in cards.indexed) ...[if (i > 0) const SizedBox(width: 14), Expanded(child: w)],
-              ]);
-            }
+            Widget row(List<Widget> ws) => Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  for (final (i, w) in ws.indexed) ...[if (i > 0) const SizedBox(width: 14), Expanded(child: w)],
+                ]);
+            if (c.maxWidth > 1400) return row(cards);
+            if (c.maxWidth > 900) return Column(children: [row(cards.sublist(0, 2)), const SizedBox(height: 14), row(cards.sublist(2))]);
             return Column(children: [for (final (i, w) in cards.indexed) ...[if (i > 0) const SizedBox(height: 14), w]]);
           }),
         ]);

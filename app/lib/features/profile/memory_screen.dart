@@ -125,6 +125,7 @@ class _MemoryScreenState extends ConsumerState<MemoryScreen> {
                     Expanded(child: TextField(controller: _new, maxLength: 400, decoration: const InputDecoration(hintText: 'e.g. I prefer TypeScript and short answers'))),
                     const SizedBox(width: 8),
                     DropdownButton<String>(
+              dropdownColor: Theme.of(context).extension<NxColors>()!.surface,
                       value: _cat,
                       underline: const SizedBox.shrink(),
                       items: const [

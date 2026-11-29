@@ -8,6 +8,8 @@ import {
   banner, box, brand, c, CliError, effectsOn, fail, gradient, info, markdownStream, ok, prompt, rule, select, setEffects, spinner, teal, warn,
 } from "./ui.mjs";
 
+/** Provider id of the server's Groq-powered free models. */
+export const GROQ = "free";
 const PROVIDER_ICON = { "free": "◆", "free-gemini": "◆", "free-openai": "◆", nexora: "✦", openai: "●", anthropic: "▲", gemini: "◇", deepseek: "◈", groq: "■", openrouter: "◎", mistral: "▼", xai: "✕" };
 
 /* ---------------- models ---------------- */
@@ -22,7 +24,8 @@ export async function resolveModel() {
   const cat = await fetchModels();
   const avail = cat.models.filter((m) => m.available);
   const hit = saved && avail.find((m) => m.id === saved.id && m.provider === saved.provider);
-  const m = hit ?? avail[0];
+  // Groq (the server's free "free" provider) is the default AI; its first model is GROQ_DEFAULT_MODEL.
+  const m = hit ?? avail.find((x) => x.provider === GROQ) ?? avail[0];
   if (!m) fail("No models are available. Add a provider key in the Rabbit AI app (Settings → API keys).");
   return { provider: m.provider, id: m.id, name: m.name, catalog: cat };
 }
@@ -32,10 +35,11 @@ export async function pickModel(current) {
   let cat;
   try { cat = await fetchModels(); } finally { stop(); }
   const label = (p) => cat.providers.find((x) => x.id === p)?.label ?? p;
-  const sorted = [...cat.models].sort((a, b) => Number(b.available) - Number(a.available));
+  const groqDefault = cat.models.find((m) => m.provider === GROQ);
+  const sorted = [...cat.models].sort((a, b) => Number(b.available) - Number(a.available) || Number(b.provider === GROQ) - Number(a.provider === GROQ));
   const items = sorted.map((m) => ({
     value: m,
-    label: `${PROVIDER_ICON[m.provider] ?? "•"} ${m.name}`,
+    label: `${PROVIDER_ICON[m.provider] ?? "•"} ${m.name}${m === groqDefault ? "  ★ default" : ""}`,
     hint: m.available ? `${label(m.provider)} · ${m.description ?? ""}`.slice(0, 60) : `${label(m.provider)} · add a key in the app`,
     disabled: !m.available,
   }));
@@ -139,7 +143,7 @@ export async function whoami() {
     `${c.dim("email  ")} ${p.user.email}`,
     `${c.dim("since  ")} ${new Date(p.user.createdAt).toLocaleDateString()}`,
     `${c.dim("agents ")} ${p.stats.agents}   ${c.dim("chats")} ${p.stats.conversations}   ${c.dim("keys")} ${p.stats.keys}`,
-    `${c.dim("model  ")} ${cfg.model?.name ?? "auto (first free model)"}`,
+    `${c.dim("model  ")} ${cfg.model?.name ?? "Groq (default)"}`,
     `${c.dim("agent  ")} ${cfg.agent?.name ?? "none"}`,
   ];
   if (cat?.free?.enabled) lines.push(`${c.dim("free   ")} ${cat.free.remaining}/${cat.free.dailyLimit} messages left today`);

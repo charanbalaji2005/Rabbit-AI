@@ -165,3 +165,22 @@ describe("admin API gate", () => {
     expect((await pre("https://evil.example.com")).headers.get("access-control-allow-origin")).toBeNull();
   });
 });
+
+describe("client IP for rate limits and admin allowlist", () => {
+  it("trusts proxy-set headers only, never a client-supplied X-Forwarded-For", async () => {
+    const { clientIp } = await import("../src/lib/admin-security");
+    const { authIpHeaders } = await import("../src/auth");
+    expect(clientIp(new Headers({ "cf-connecting-ip": "1.2.3.4", "x-forwarded-for": "6.6.6.6" }))).toBe("1.2.3.4");
+    expect(clientIp(new Headers({ "x-forwarded-for": "6.6.6.6, 10.0.0.1" }))).toBe("unknown");
+    expect(authIpHeaders({} as never)).toEqual(["cf-connecting-ip", "true-client-ip", "x-real-ip"]);
+    expect(authIpHeaders({ AUTH_IP_HEADERS: "Fly-Client-IP, x-real-ip" } as never)).toEqual(["fly-client-ip", "x-real-ip"]);
+  });
+
+  it("allowlisted admins pass when the proxy header matches", async () => {
+    const base = { APP_ENV: "test", APP_URL: "http://x", BETTER_AUTH_URL: "http://x", BETTER_AUTH_SECRET: "s".repeat(32), ALLOWED_ORIGINS: "", DATABASE_URL: "postgresql://u:p@localhost/db", KEY_ENCRYPTION_SECRET: btoa("k".repeat(32)), ADMIN_ENABLED: "true", ADMIN_IP_ALLOWLIST: "1.2.3.4" };
+    const spoofed = await app.request("/admin/api/users", { headers: { "x-forwarded-for": "1.2.3.4" } }, base);
+    expect(spoofed.status).toBe(404); // spoofed XFF doesn't get through
+    const real = await app.request("/admin/api/users", { headers: { "cf-connecting-ip": "1.2.3.4" } }, base);
+    expect(real.status).toBe(401); // reaches the session check
+  });
+});

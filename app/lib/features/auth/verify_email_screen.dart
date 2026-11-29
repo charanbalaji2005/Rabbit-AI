@@ -10,6 +10,8 @@ import '../../core/theme.dart';
 import '../../core/util.dart';
 import '../../widgets/glass.dart';
 import '../../widgets/motion.dart';
+import '../../core/api_client.dart';
+import 'auth_forms.dart';
 import 'auth_repository.dart';
 
 /// "Check your email": the 6-digit code that finishes creating an email + password account.
@@ -31,12 +33,38 @@ class _VerifyEmailScreenState extends ConsumerState<VerifyEmailScreen> {
   int _wait = _cooldown;
   Timer? _timer;
 
+  /// Set when the server reports the code email couldn't be delivered (e.g. email in test mode).
+  String? _deliveryProblem;
+
   @override
   void initState() {
     super.initState();
     _ctl.addListener(_changed);
     _startCooldown();
     WidgetsBinding.instance.addPostFrameCallback((_) => _focus.requestFocus());
+    _checkDelivery();
+  }
+
+  /// The server sends codes in the background; ask shortly afterwards whether the email went out.
+  Future<void> _checkDelivery() async {
+    for (final wait in const [Duration(seconds: 3), Duration(seconds: 6)]) {
+      await Future<void>.delayed(wait);
+      if (!mounted || widget.email.isEmpty) return;
+      try {
+        final r = await ref.read(apiProvider).get('/email/delivery', query: {'email': widget.email}) as Map;
+        if (!mounted) return;
+        if (r['status'] == 'failed') {
+          setState(() => _deliveryProblem = r['reason'] as String? ?? 'We couldn’t send the code to this address.');
+          return;
+        }
+        if (r['status'] == 'sent') {
+          if (_deliveryProblem != null) setState(() => _deliveryProblem = null);
+          return;
+        }
+      } catch (_) {
+        return; // older server without this endpoint: nothing to show
+      }
+    }
   }
 
   @override
@@ -103,6 +131,7 @@ class _VerifyEmailScreenState extends ConsumerState<VerifyEmailScreen> {
       await ref.read(authRepositoryProvider).resendCode(widget.email);
       _startCooldown();
       if (mounted) showSnack(context, 'New code sent to ${widget.email}.');
+      _checkDelivery();
     } catch (e) {
       if (mounted) showSnack(context, errorText(e));
     }
@@ -143,6 +172,40 @@ class _VerifyEmailScreenState extends ConsumerState<VerifyEmailScreen> {
                     textAlign: TextAlign.center,
                     style: TextStyle(fontSize: 15, height: 1.5, color: nx.muted),
                   ),
+                ),
+                AnimatedSize(
+                  duration: const Duration(milliseconds: 320),
+                  curve: Curves.easeOutCubic,
+                  child: _deliveryProblem == null
+                      ? const SizedBox(width: double.infinity)
+                      : Padding(
+                          padding: const EdgeInsets.only(top: 18),
+                          child: Reveal(
+                            child: Container(
+                              padding: const EdgeInsets.all(14),
+                              decoration: BoxDecoration(
+                                color: nx.danger.withValues(alpha: 0.08),
+                                borderRadius: BorderRadius.circular(18),
+                                border: Border.all(color: nx.danger.withValues(alpha: 0.3)),
+                              ),
+                              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                                Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                                  Icon(Icons.mark_email_unread_outlined, color: nx.danger, size: 20),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                                      Text('The code email didn’t go out', style: TextStyle(fontWeight: FontWeight.w700, color: nx.danger)),
+                                      const SizedBox(height: 2),
+                                      Text(_deliveryProblem!, style: TextStyle(fontSize: 13, height: 1.4, color: nx.ink)),
+                                    ]),
+                                  ),
+                                ]),
+                                const SizedBox(height: 12),
+                                const SocialAuthButtons(dense: true),
+                              ]),
+                            ),
+                          ),
+                        ),
                 ),
                 const SizedBox(height: 26),
                 Reveal(

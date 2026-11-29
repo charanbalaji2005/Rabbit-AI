@@ -9,9 +9,26 @@
   "engines": {
     "node": ">=18"
   },
-  "license": "MIT",
+  "license": "AGPL-3.0-only",
   "files": [
     "bin",
-    "lib"
-  ]
+    "lib",
+    "README.md"
+  ],
+  "keywords": [
+    "rabbit-ai",
+    "ai",
+    "cli",
+    "chat",
+    "llm",
+    "groq",
+    "agents",
+    "terminal"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/charanbalaji2005/Rabbit-AI.git",
+    "directory": "cli"
+  },
+  "homepage": "https://github.com/charanbalaji2005/Rabbit-AI/tree/main/cli"
 }

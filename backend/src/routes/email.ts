@@ -2,6 +2,7 @@ import { zValidator } from "@hono/zod-validator";
 import { Hono } from "hono";
 import { z } from "zod";
 import type { AppEnv } from "../env";
+import { deliveryStatus } from "../lib/email-delivery";
 import { checkUnsubscribeToken, emailUpdatesEnabled, setEmailUpdates } from "../services/email-prefs";
 
 /** Public one-click unsubscribe (RFC 8058) for product-update emails. */
@@ -29,6 +30,15 @@ emailPublic.post("/unsubscribe", zValidator("query", params), async (c) => {
   if (!(await checkUnsubscribeToken(c.env.BETTER_AUTH_SECRET, u, t))) return c.html(page("Link problem", "<h1>This link isn’t valid</h1>"), 400);
   await setEmailUpdates(c.get("db"), u, false).catch(() => undefined); // unknown user: nothing to do
   return c.html(page("Unsubscribed", "<h1>You’re unsubscribed</h1><p>No more product updates. You can turn them back on in Profile &amp; Settings.</p>"));
+});
+
+/**
+ * Whether the latest sign-up code email to this address was accepted (recent attempts only), so
+ * the verify screen can explain a failed delivery instead of waiting forever.
+ */
+emailPublic.get("/delivery", zValidator("query", z.object({ email: z.string().trim().toLowerCase().email().max(254) })), (c) => {
+  c.header("Cache-Control", "no-store");
+  return c.json(deliveryStatus(c.req.valid("query").email));
 });
 
 /** Signed-in preference (mounted under /v1). */

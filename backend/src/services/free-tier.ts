@@ -4,6 +4,7 @@ import { freeUsage } from "../db/schema";
 import type { Env } from "../env";
 import { HttpError } from "../lib/errors";
 import { freeDailyLimit } from "./settings";
+import { anyServerKey, hasServerKey, serverKey } from "./key-pool";
 import type { CatalogModel } from "../providers";
 
 export const GROQ_BASE = "https://api.groq.com/openai/v1";
@@ -19,7 +20,7 @@ export async function freeRemaining(db: DB, env: Env, userId: string): Promise<n
 
 /** Atomically counts one free message; throws when today's allowance is used up. */
 export async function consumeFree(db: DB, env: Env, userId: string) {
-  if (!env.GROQ_API_KEY && !env.GEMINI_API_KEY && !env.OPENAI_API_KEY) throw new HttpError(503, "The free tier isn't enabled on this server. Add your own key in Provider keys.");
+  if (!(await anyServerKey(env))) throw new HttpError(503, "The free tier isn't enabled on this server. Add your own key in Provider keys.");
   const limit = await dailyLimit(db, env);
   const rows = await db.execute<{ count: number }>(sql`
     insert into free_usage (user_id, day, count) values (${userId}, ${today()}, 1)
@@ -32,20 +33,21 @@ export async function consumeFree(db: DB, env: Env, userId: string) {
 }
 
 const SKIP = /whisper|tts|playai|guard|embed|distil|orpheus|allam|saba/i;
-// Used only if Groq's model list can't be fetched; the live list is the source of truth.
-const FALLBACK = ["llama-3.3-70b-versatile", "llama-3.1-8b-instant", "openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3-32b", "meta-llama/llama-4-scout-17b-16e-instruct"];
+// Used only if Groq's model list can't be fetched (Groq retired the Llama 3.x models in 2026).
+const FALLBACK = ["openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b"];
 
 let cache: { at: number; models: CatalogModel[] } | null = null;
 let geminiCache: { at: number; models: CatalogModel[] } | null = null;
 
 /** Gemini models available on the server's key (free tier), fetched live and cached for an hour. */
 export async function freeGeminiModels(env: Env): Promise<CatalogModel[]> {
-  if (!env.GEMINI_API_KEY) return [];
+  const geminiKey = await serverKey(env, "gemini");
+  if (!geminiKey) return [];
   if (geminiCache && Date.now() - geminiCache.at < 3_600_000) return geminiCache.models;
   let models: CatalogModel[];
   const preferred = env.GEMINI_MODEL?.trim() || "gemini-2.5-flash";
   try {
-    const res = await fetch("https://generativelanguage.googleapis.com/v1beta/models?pageSize=200", { headers: { "x-goog-api-key": env.GEMINI_API_KEY }, signal: AbortSignal.timeout(8000) });
+    const res = await fetch("https://generativelanguage.googleapis.com/v1beta/models?pageSize=200", { headers: { "x-goog-api-key": geminiKey }, signal: AbortSignal.timeout(8000) });
     if (!res.ok) throw new Error(String(res.status));
     const j = (await res.json()) as { models: { name: string; displayName?: string; inputTokenLimit?: number; supportedGenerationMethods?: string[] }[] };
     models = j.models
@@ -73,19 +75,20 @@ function pretty(id: string): string {
 
 /** All chat models Groq currently serves, fetched live with the server key and cached for an hour. */
 export async function freeModels(env: Env): Promise<CatalogModel[]> {
-  const [groq, gemini] = await Promise.all([freeGroqModels(env), freeGeminiModels(env)]);
+  const [groq, gemini, openai] = await Promise.all([freeGroqModels(env), freeGeminiModels(env), freeOpenAIModels(env)]);
   // Groq first: it is the app's default AI (the app picks the first available free model).
-  return [...groq, ...freeOpenAIModels(env), ...gemini];
+  return [...groq, ...openai, ...gemini];
 }
 
 async function freeGroqModels(env: Env): Promise<CatalogModel[]> {
-  if (!env.GROQ_API_KEY) return [];
+  const groqKey = await serverKey(env, "groq");
+  if (!groqKey) return [];
   if (cache && Date.now() - cache.at < 3_600_000) return cache.models;
   // Default model for new chats; override with GROQ_DEFAULT_MODEL.
-  const preferred = env.GROQ_DEFAULT_MODEL?.trim() || "llama-3.3-70b-versatile";
+  const preferred = env.GROQ_DEFAULT_MODEL?.trim() || "openai/gpt-oss-120b";
   let models: CatalogModel[];
   try {
-    const res = await fetch(`${GROQ_BASE}/models`, { headers: { Authorization: `Bearer ${env.GROQ_API_KEY}` }, signal: AbortSignal.timeout(8000) });
+    const res = await fetch(`${GROQ_BASE}/models`, { headers: { Authorization: `Bearer ${groqKey}` }, signal: AbortSignal.timeout(8000) });
     if (!res.ok) throw new Error(String(res.status));
     const j = (await res.json()) as { data: { id: string; owned_by?: string; active?: boolean; context_window?: number }[] };
     models = j.data
@@ -105,8 +108,8 @@ async function freeGroqModels(env: Env): Promise<CatalogModel[]> {
 }
 
 /** OpenAI models offered on the server's OpenAI key (OPENAI_FREE_MODELS), sharing the daily allowance. */
-export function freeOpenAIModels(env: Env): CatalogModel[] {
-  if (!env.OPENAI_API_KEY) return [];
+export async function freeOpenAIModels(env: Env): Promise<CatalogModel[]> {
+  if (!(await hasServerKey(env, "openai"))) return [];
   const ids = (env.OPENAI_FREE_MODELS?.trim() || "gpt-4.1-mini,gpt-4o-mini").split(",").map((s) => s.trim()).filter(Boolean);
   return ids.map((id) => ({
     id, name: pretty(id).replace(/^Gpt/, "GPT"), provider: "free-openai",

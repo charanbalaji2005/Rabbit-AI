@@ -102,7 +102,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     final reason = session.signOutReason;
     return Scaffold(
       body: Stack(children: [
-        const Positioned.fill(child: _Backdrop()),
+        const Positioned(top: 8, right: 8, child: SafeArea(child: ThemeToggle())),
         Center(
           child: SingleChildScrollView(
             padding: const EdgeInsets.all(20),
@@ -111,12 +111,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
               child: Column(children: [
                 Reveal(
                   child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                    Container(
-                      width: 42,
-                      height: 42,
-                      decoration: BoxDecoration(borderRadius: BorderRadius.circular(13), gradient: Brand.gradient),
-                      child: const Icon(Icons.admin_panel_settings_rounded, color: Colors.white),
-                    ),
+                    const InkTile(icon: Icons.admin_panel_settings_rounded, size: 42, radius: 13),
                     const SizedBox(width: 12),
                     const Flexible(child: Text('Rabbit AI Admin', overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, letterSpacing: -0.5))),
                   ]),
@@ -234,6 +229,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           const SizedBox(height: 18),
           _primary('Continue', _login),
           const SizedBox(height: 10),
+          Text('First time? Owners sign in with the default admin password, then link an authenticator app.',
+              textAlign: TextAlign.center, style: TextStyle(color: context.ac.faint, fontSize: 12.5)),
+          const SizedBox(height: 4),
           TextButton.icon(
             onPressed: () {
               _password.clear();
@@ -414,7 +412,7 @@ class _StrengthMeter extends StatelessWidget {
     final problem = password.isEmpty ? null : passwordProblem(password, email);
     final score = problem != null ? math.min(1, passwordScore(password)) : passwordScore(password);
     const labels = ['Too weak', 'Weak', 'Fair', 'Strong', 'Excellent'];
-    const colors = [Brand.red, Brand.red, Brand.amber, Brand.emerald, Brand.teal];
+    const colors = [Brand.red, Brand.red, Brand.amber, Brand.emerald, Brand.emerald];
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(children: [
         for (var i = 0; i < 4; i++)
@@ -479,44 +477,3 @@ class _Banner extends StatelessWidget {
         ),
       );
 }
-
-/// Slowly drifting brand blobs behind the login card.
-class _Backdrop extends StatefulWidget {
-  const _Backdrop();
-  @override
-  State<_Backdrop> createState() => _BackdropState();
-}
-
-class _BackdropState extends State<_Backdrop> with SingleTickerProviderStateMixin {
-  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(seconds: 18));
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (!reducedMotion(context) && !_c.isAnimating) _c.repeat();
-  }
-
-  @override
-  void dispose() {
-    _c.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => AnimatedBuilder(
-        animation: _c,
-        builder: (context, _) {
-          final t = _c.value * math.pi * 2;
-          Widget blob(Color c, double ax, double ay, double ph) => Align(
-                alignment: Alignment(ax * math.cos(t + ph), ay * math.sin(t + ph)),
-                child: Container(
-                  width: 420,
-                  height: 420,
-                  decoration: BoxDecoration(shape: BoxShape.circle, gradient: RadialGradient(colors: [c.withValues(alpha: 0.22), c.withValues(alpha: 0)])),
-                ),
-              );
-          return Stack(children: [blob(Brand.indigo, 0.8, 0.7, 0), blob(Brand.purple, 0.7, 0.8, 2.1), blob(Brand.teal, 0.9, 0.6, 4.2)]);
-        },
-      );
-}
-

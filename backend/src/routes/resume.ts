@@ -22,7 +22,13 @@ resume.post("/grade", async (c) => {
   if (!(file instanceof File)) throw new HttpError(400, "Attach the resume (PDF or DOCX) in the “file” field.");
   const agentId = field(form["agentId"]);
   const agent = agentId ? await ownedAgent(db, user.id, agentId) : null;
-  const text = await extractText(file.name, new Uint8Array(await file.arrayBuffer()));
+  let text: string;
+  try {
+    text = await extractText(file.name, new Uint8Array(await file.arrayBuffer()));
+  } catch (e) {
+    if (e instanceof HttpError) throw e;
+    throw new HttpError(422, "Couldn’t read that file. Upload a text-based PDF or DOCX (not a scanned image).");
+  }
   const row = await gradeResume(db, c.env, {
     userId: user.id, agent, fileName: file.name, resumeText: text,
     jobDescription: field(form["jobDescription"])?.slice(0, 8000), githubUsername: field(form["githubUsername"]),

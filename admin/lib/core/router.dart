@@ -8,6 +8,7 @@ import '../screens/database_screens.dart';
 import '../screens/login_screen.dart';
 import '../screens/security_screen.dart';
 import '../screens/emails_screen.dart';
+import '../screens/server_keys_screen.dart';
 import '../screens/settings_screen.dart';
 import '../screens/system_screen.dart';
 import '../screens/usage_screen.dart';
@@ -65,6 +66,7 @@ GoRouter buildRouter(AdminSession session) => GoRouter(
             GoRoute(path: '/database', pageBuilder: (_, s) => _plain(s, const DatabaseScreen())),
             GoRoute(path: '/database/tables/:name', pageBuilder: (_, s) => _plain(s, TableBrowserScreen(table: s.pathParameters['name']!))),
             GoRoute(path: '/database/sql', pageBuilder: (_, s) => _plain(s, const SqlConsoleScreen())),
+            GoRoute(path: '/server-keys', pageBuilder: (_, s) => _plain(s, const ServerKeysScreen())),
             GoRoute(path: '/settings', pageBuilder: (_, s) => _plain(s, const SettingsScreen())),
             GoRoute(path: '/emails', pageBuilder: (_, s) => _plain(s, const EmailsScreen())),
             GoRoute(path: '/audit', pageBuilder: (_, s) => _plain(s, const AuditScreen())),

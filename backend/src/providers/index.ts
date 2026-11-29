@@ -4,6 +4,7 @@ import { GeminiAdapter } from "./gemini";
 import { OpenAICompatibleAdapter } from "./openai-compatible";
 import type { ProviderAdapter } from "./types";
 import { OPEN_MODELS, WorkersAIAdapter } from "./workers-ai";
+import { PooledAdapter } from "../services/key-pool";
 
 export const BYOK_PROVIDERS = ["openai", "anthropic", "gemini", "deepseek", "openrouter", "groq", "together", "custom"] as const;
 export type ByokProvider = (typeof BYOK_PROVIDERS)[number];
@@ -27,9 +28,10 @@ export function getAdapter(provider: string, env: Env): ProviderAdapter {
     case "anthropic": return new AnthropicAdapter();
     case "gemini": return new GeminiAdapter();
     case "nexora": return new WorkersAIAdapter(env.AI);
-    case "free": return new OpenAICompatibleAdapter("free", "Rabbit Free (Groq)", "https://api.groq.com/openai/v1");
-    case "free-gemini": return new GeminiAdapter("free-gemini", "Rabbit Free (Gemini)");
-    case "free-openai": return new OpenAICompatibleAdapter("free-openai", "Rabbit (OpenAI)", "https://api.openai.com/v1");
+    // Server-key providers: every call goes through the key pool (priority order + automatic failover).
+    case "free": return new PooledAdapter(new OpenAICompatibleAdapter("free", "Rabbit Free (Groq)", "https://api.groq.com/openai/v1"), "groq", env);
+    case "free-gemini": return new PooledAdapter(new GeminiAdapter("free-gemini", "Rabbit Free (Gemini)"), "gemini", env);
+    case "free-openai": return new PooledAdapter(new OpenAICompatibleAdapter("free-openai", "Rabbit (OpenAI)", "https://api.openai.com/v1"), "openai", env);
     default: throw new Error(`Unknown provider: ${provider}`);
   }
 }
@@ -60,6 +62,6 @@ export const MODEL_CATALOG: CatalogModel[] = [
   { id: "deepseek-reasoner", name: "DeepSeek Reasoner", provider: "deepseek", description: "Step-by-step reasoning", context: 64_000, capabilities: ["chat", "reasoning"] },
   { id: "openrouter/auto", name: "OpenRouter Auto", provider: "openrouter", description: "OpenRouter picks a model per request", capabilities: ["chat"] },
   { id: "meta-llama/Llama-3.3-70B-Instruct-Turbo", name: "Llama 3.3 70B Turbo", provider: "together", description: "Open model; fine-tunable with LoRA", capabilities: ["chat", "code", "finetune"] },
-  { id: "llama-3.3-70b-versatile", name: "Llama 3.3 70B", provider: "groq", description: "Open model on fast Groq hardware", context: 128_000, capabilities: ["chat", "code"] },
+  { id: "openai/gpt-oss-120b", name: "GPT-OSS 120B", provider: "groq", description: "Open model on fast Groq hardware", context: 131_072, capabilities: ["chat", "code", "reasoning"] },
   ...OPEN_MODELS.map((m) => ({ id: m.id, name: m.name, provider: "nexora", description: "Open model hosted on Cloudflare Workers AI", capabilities: ["chat"] })),
 ];

@@ -268,6 +268,7 @@ class _PersonaFormState extends ConsumerState<_PersonaForm> {
           error: (e, _) => Text(errorText(e), style: TextStyle(color: nx.danger)),
           data: (cat) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             DropdownButtonFormField<String>(
+              dropdownColor: Theme.of(context).extension<NxColors>()!.surface,
               value: _provider,
               decoration: const InputDecoration(labelText: 'Provider'),
               items: [
@@ -349,6 +350,7 @@ class _PersonaFormState extends ConsumerState<_PersonaForm> {
         ),
         const SizedBox(height: 12),
         DropdownButtonFormField<String>(
+              dropdownColor: Theme.of(context).extension<NxColors>()!.surface,
           value: _web,
           decoration: const InputDecoration(labelText: 'Web search (DuckDuckGo)'),
           items: const [
@@ -723,6 +725,7 @@ class _LearningTabState extends ConsumerState<_LearningTab> {
         ),
         const SizedBox(width: 8),
         DropdownButton<String>(
+              dropdownColor: Theme.of(context).extension<NxColors>()!.surface,
           value: _category,
           underline: const SizedBox.shrink(),
           items: const [

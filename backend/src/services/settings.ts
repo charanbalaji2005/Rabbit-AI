@@ -9,6 +9,8 @@ export interface AppSettings {
   registrationOpen: boolean;
   /** null = use FREE_DAILY_MESSAGES from the environment. */
   freeDailyMessages: number | null;
+  /** Switch to the next server key automatically when one is rate-limited or out of quota. */
+  keyFailover: boolean;
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -16,6 +18,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   maintenanceMessage: "Rabbit AI is down for maintenance. Please try again soon.",
   registrationOpen: true,
   freeDailyMessages: null,
+  keyFailover: true,
 };
 
 let cache: { at: number; value: AppSettings } | null = null;

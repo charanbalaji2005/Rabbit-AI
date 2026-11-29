@@ -245,7 +245,7 @@ class BreakdownList extends StatelessWidget {
                 curve: Curves.easeOutCubic,
                 builder: (context, f, _) => Stack(children: [
                   Container(height: 7, color: ac.raised),
-                  FractionallySizedBox(widthFactor: f, child: Container(height: 7, decoration: const BoxDecoration(gradient: Brand.gradient))),
+                  FractionallySizedBox(widthFactor: f, child: Container(height: 7, decoration: BoxDecoration(color: context.ac.ink, borderRadius: BorderRadius.circular(4)))),
                 ]),
               ),
             ),

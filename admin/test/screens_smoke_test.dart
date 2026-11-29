@@ -117,6 +117,18 @@ Object? _respond(String path) => switch (path) {
           'env': {'appEnv': 'production', 'freeTierGroq': true, 'freeGemini': true, 'serverOpenAI': false, 'workersAI': false, 'email': false, 'googleSignIn': true, 'ipAllowlist': false},
           'version': '1.0.0', 'serverTime': _ts,
         },
+      '/admin/api/server-keys' => {
+          'autoFailover': true,
+          'providers': [
+            {
+              'provider': 'groq', 'label': 'Groq',
+              'envKey': {'configured': true, 'keyHint': 'gsk…ENV1', 'status': 'active', 'cooldownUntil': null, 'lastError': null, 'isActive': false},
+              'keys': [
+                {'id': 'p1', 'label': 'Backup 1', 'keyHint': 'gsk…a1B2', 'priority': 0, 'enabled': true, 'status': 'active', 'cooldownUntil': null, 'lastError': null, 'lastErrorAt': null, 'lastUsedAt': _ts, 'successCount': 5, 'failureCount': 0, 'createdAt': _ts, 'isActive': true},
+              ],
+            },
+          ],
+        },
       _ => null,
     };
 
@@ -130,7 +142,7 @@ Future<void> _visitAll(WidgetTester tester, Size size) async {
     client: MockClient((r) async {
       final body = _respond(r.url.path);
       if (body == null) unknown.add(r.url.path);
-      return http.Response(jsonEncode(body ?? {}), 200);
+      return http.Response(jsonEncode(body ?? {}), 200, headers: {'content-type': 'application/json; charset=utf-8'});
     }),
   ));
   await tester.pumpWidget(ProviderScope(overrides: [sessionProvider.overrideWithValue(session)], child: AdminApp(session: session, googleFonts: false)));
@@ -139,7 +151,7 @@ Future<void> _visitAll(WidgetTester tester, Size size) async {
   await tester.pump(const Duration(milliseconds: 500));
   const routes = [
     '/', '/users', '/users/u1', '/agents', '/api-keys', '/conversations', '/finetune', '/usage',
-    '/database', '/database/tables/user', '/database/sql', '/settings', '/audit', '/security', '/system',
+    '/database', '/database/tables/user', '/database/sql', '/server-keys', '/settings', '/audit', '/security', '/system',
   ];
   for (final route in routes) {
     GoRouter.of(tester.element(find.byType(Scaffold).first)).go(route);
@@ -147,6 +159,8 @@ Future<void> _visitAll(WidgetTester tester, Size size) async {
       await tester.pump(const Duration(milliseconds: 100));
     }
     expect(tester.takeException(), isNull, reason: route);
+    // A screen that failed to load would show the error panel instead of its content.
+    expect(find.text('Try again'), findsNothing, reason: route);
   }
   expect(unknown, isEmpty);
   await tester.runAsync(() => session.signOut());

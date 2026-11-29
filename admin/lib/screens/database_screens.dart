@@ -136,7 +136,7 @@ class _Metric extends StatelessWidget {
         Container(
           width: 44,
           height: 44,
-          decoration: BoxDecoration(borderRadius: BorderRadius.circular(14), gradient: Brand.gradient),
+          decoration: BoxDecoration(borderRadius: BorderRadius.circular(14), color: context.ac.ink),
           child: Icon(icon, color: Colors.white),
         ),
         const SizedBox(width: 14),

@@ -8,6 +8,7 @@ import { encryptSecret, keyHint } from "../lib/crypto";
 import { HttpError, ProviderError, providerErrorMessage } from "../lib/errors";
 import { UnsafeUrlError, validateProviderUrl } from "../lib/ssrf";
 import { BYOK_PROVIDERS, FREE_PROVIDERS, getAdapter, MODEL_CATALOG } from "../providers";
+import { anyServerKey } from "../services/key-pool";
 import { resolveCredentials, vaultAad } from "../services/credentials";
 import { dailyLimit, freeModels, freeRemaining } from "../services/free-tier";
 
@@ -103,7 +104,7 @@ keys.get("/models", async (c) => {
     .from(providerKeys).where(eq(providerKeys.userId, userId));
   const configured = new Set(rows.filter((r) => r.enabled).map((r) => r.provider));
   if (c.env.AI) configured.add("nexora");
-  const [free, remaining] = await Promise.all([freeModels(c.env), c.env.GROQ_API_KEY || c.env.GEMINI_API_KEY || c.env.OPENAI_API_KEY ? freeRemaining(db, c.env, userId) : Promise.resolve(0)])
+  const [free, remaining] = await Promise.all([freeModels(c.env), (await anyServerKey(c.env)) ? freeRemaining(db, c.env, userId) : Promise.resolve(0)])
   for (const fp of FREE_PROVIDERS) if (remaining > 0 && free.some((m) => m.provider === fp)) configured.add(fp);
   const providers = ["free-openai", "free-gemini", "free", ...BYOK_PROVIDERS, "nexora"].filter((id) => !id.startsWith("free") || free.some((m) => m.provider === id)).map((id) => ({
     id, label: PROVIDER_LABELS[id], configured: configured.has(id), requiresKey: id !== "nexora" && !id.startsWith("free"),

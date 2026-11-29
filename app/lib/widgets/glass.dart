@@ -1096,10 +1096,16 @@ class GlassMenuButton<T> extends StatelessWidget {
 }
 
 class _GlassMenu<T> extends StatefulWidget {
-  const _GlassMenu({required this.items, required this.anchor, required this.animation});
+  const _GlassMenu({required this.items, required this.anchor, required this.animation, this.width, this.selected});
   final List<GlassMenuItem<T>> items;
   final Rect anchor;
   final Animation<double> animation;
+
+  /// Menu width; defaults to a compact 248. Select fields pass their own width.
+  final double? width;
+
+  /// Marks the current choice with a check (select fields).
+  final T? selected;
   @override
   State<_GlassMenu<T>> createState() => _GlassMenuState<T>();
 }
@@ -1107,7 +1113,7 @@ class _GlassMenu<T> extends StatefulWidget {
 class _GlassMenuState<T> extends State<_GlassMenu<T>> {
   int? _hover;
   static const _itemH = 50.0;
-  static const _width = 248.0;
+  double get _width => widget.width ?? 248.0;
 
   @override
   Widget build(BuildContext context) {
@@ -1223,8 +1229,119 @@ class _GlassMenuState<T> extends State<_GlassMenu<T>> {
                   Text(item.subtitle!, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11.5, color: nx.muted)),
               ]),
             ),
+            if (widget.selected != null && widget.selected == item.value)
+              const Padding(padding: EdgeInsets.only(left: 8), child: Icon(Icons.check_circle_rounded, size: 20, color: NxColors.purple)),
           ]),
         ),
+      ),
+    );
+  }
+}
+
+/// Glass replacement for DropdownButtonFormField: shows the current choice (icon, label, subtitle)
+/// in a frosted field with a floating label; tapping opens the Liquid Glass menu at the field's
+/// width with a check on the current option. The chevron flips while the menu is open.
+class GlassSelectField<T> extends StatefulWidget {
+  const GlassSelectField({super.key, required this.label, required this.items, required this.value, required this.onChanged});
+  final String label;
+  final List<GlassMenuItem<T>> items;
+  final T value;
+  final ValueChanged<T> onChanged;
+  @override
+  State<GlassSelectField<T>> createState() => _GlassSelectFieldState<T>();
+}
+
+class _GlassSelectFieldState<T> extends State<GlassSelectField<T>> {
+  bool _open = false;
+
+  Future<void> _pick() async {
+    final box = context.findRenderObject() as RenderBox?;
+    if (box == null) return;
+    final anchor = box.localToGlobal(Offset.zero) & box.size;
+    HapticFeedback.selectionClick();
+    setState(() => _open = true);
+    final v = await showGeneralDialog<T>(
+      context: context,
+      barrierDismissible: true,
+      barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
+      barrierColor: Colors.transparent,
+      transitionDuration: const Duration(milliseconds: 380),
+      pageBuilder: (ctx, a, _) => _GlassMenu<T>(items: widget.items, anchor: anchor, animation: a, width: anchor.width, selected: widget.value),
+    );
+    if (!mounted) return;
+    setState(() => _open = false);
+    if (v != null && v != widget.value) widget.onChanged(v);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final nx = context.nx;
+    final current = widget.items.where((i) => i.value == widget.value).firstOrNull ?? widget.items.first;
+    return Semantics(
+      button: true,
+      label: '${widget.label}: ${current.label}',
+      child: LiquidPressable(
+        onTap: _pick,
+        radius: 18,
+        squash: 0.4,
+        child: Stack(clipBehavior: Clip.none, children: [
+          AnimatedContainer(
+            duration: const Duration(milliseconds: 220),
+            padding: const EdgeInsets.fromLTRB(12, 14, 12, 12),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(18),
+              color: nx.surface.withValues(alpha: 0.6),
+              border: Border.all(color: _open ? NxColors.purple : nx.borderStrong, width: _open ? 1.6 : 1),
+              boxShadow: _open ? [BoxShadow(color: NxColors.purple.withValues(alpha: 0.22), blurRadius: 16)] : const [],
+            ),
+            child: Row(children: [
+              Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: current.accent ? const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [NxColors.indigo, NxColors.purple, NxColors.teal]) : null,
+                  color: current.accent ? null : nx.ink.withValues(alpha: 0.06),
+                ),
+                child: Icon(current.icon, size: 18, color: current.accent ? Colors.white : nx.ink),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 260),
+                  // Left-aligned next to the icon (the default layout centres the label).
+                  layoutBuilder: (cur, prev) => Stack(alignment: Alignment.centerLeft, children: [...prev, if (cur != null) cur]),
+                  transitionBuilder: (c, a) => FadeTransition(opacity: a, child: SlideTransition(position: Tween(begin: const Offset(0, 0.4), end: Offset.zero).animate(a), child: c)),
+                  child: Column(
+                    key: ValueKey(current.value),
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(current.label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: nx.ink)),
+                      if (current.subtitle != null)
+                        Text(current.subtitle!, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: nx.muted)),
+                    ],
+                  ),
+                ),
+              ),
+              AnimatedRotation(
+                turns: _open ? 0.5 : 0,
+                duration: const Duration(milliseconds: 260),
+                curve: Curves.easeOutBack,
+                child: Icon(Icons.keyboard_arrow_down_rounded, color: nx.muted),
+              ),
+            ]),
+          ),
+          // Floating label, like an outlined text field.
+          Positioned(
+            left: 14,
+            top: -9,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6),
+              decoration: BoxDecoration(color: nx.bg, borderRadius: BorderRadius.circular(6)),
+              child: Text(widget.label, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: _open ? NxColors.purple : nx.muted)),
+            ),
+          ),
+        ]),
       ),
     );
   }

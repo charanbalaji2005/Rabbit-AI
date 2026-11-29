@@ -421,3 +421,29 @@ export const appSettings = pgTable("app_settings", {
   updatedBy: text("updated_by"),
   updatedAt: updatedAt(),
 });
+
+/**
+ * Server-owned AI keys for the free tier (groq | gemini | openai), tried in priority order with
+ * automatic failover. Encrypted with KEY_ENCRYPTION_SECRET like provider keys; only a hint is shown.
+ */
+export const serverKeys = pgTable("server_keys", {
+  id: uuid("id").primaryKey(),
+  provider: text("provider").notNull(),
+  label: text("label").notNull(),
+  ciphertext: text("ciphertext").notNull(),
+  iv: text("iv").notNull(),
+  keyHint: text("key_hint").notNull(),
+  priority: integer("priority").notNull().default(100),
+  enabled: boolean("enabled").notNull().default(true),
+  /** active | cooldown | invalid */
+  status: text("status").notNull().default("active"),
+  cooldownUntil: timestamp("cooldown_until", { withTimezone: true }),
+  lastError: text("last_error"),
+  lastErrorAt: timestamp("last_error_at", { withTimezone: true }),
+  lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+  successCount: integer("success_count").notNull().default(0),
+  failureCount: integer("failure_count").notNull().default(0),
+  createdBy: text("created_by"),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [index("server_keys_provider_idx").on(t.provider, t.priority)]);
