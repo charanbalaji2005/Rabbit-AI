@@ -7,6 +7,12 @@ import { neon } from "@neondatabase/serverless";
 import { drizzle } from "drizzle-orm/neon-http";
 import { migrate } from "drizzle-orm/neon-http/migrator";
 
+if (!process.env.DATABASE_URL) {
+  try {
+    process.loadEnvFile?.();
+  } catch {}
+}
+
 const url = process.env.DATABASE_URL?.trim();
 if (!url) {
   console.error("DATABASE_URL is not set. On Render: service → Environment → add DATABASE_URL (your Neon connection string), then redeploy.");
