@@ -1,6 +1,6 @@
 import { zValidator } from "@hono/zod-validator";
 import { and, desc, eq, isNull, sql } from "drizzle-orm";
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import { z } from "zod";
 import { adminFactors, adminSessions, user } from "../../db/schema";
 import {
@@ -26,6 +26,27 @@ async function findAdmin(db: AdminEnv["Variables"]["db"], email: string) {
   return row;
 }
 
+/**
+ * Starts authenticator enrolment: stores the admin password hash and a fresh TOTP secret
+ * (disabled until confirmed via /verify within 5 minutes) and signs out other admin sessions.
+ */
+async function startEnrolment(c: Context<AdminEnv>, userId: string, email: string, password: string) {
+  const db = c.get("db");
+  const secret = newTotpSecret();
+  const { ciphertext, iv } = await encryptSecret(secret, c.env.KEY_ENCRYPTION_SECRET, totpAad(userId));
+  const values = {
+    passwordHash: await hashAdminPassword(password), setupCodeHash: null, setupExpiresAt: null,
+    secretCiphertext: ciphertext, secretIv: iv, enabled: false, lastStep: 0, recoveryHashes: [] as string[], updatedAt: new Date(),
+  };
+  await db.insert(adminFactors).values({ userId, ...values }).onConflictDoUpdate({ target: adminFactors.userId, set: values });
+  await db.update(adminSessions).set({ revokedAt: new Date() }).where(and(eq(adminSessions.userId, userId), isNull(adminSessions.revokedAt)));
+  const pendingToken = await signPending({ uid: userId, stage: "enroll", ua: await ua(c.req.header("user-agent")) }, pendingSecret(c.env));
+  return { stage: "enroll" as const, pendingToken, secret, otpauthUrl: otpauthUrl(secret, email) };
+}
+
+const ownerEmails = (env: AdminEnv["Bindings"]) =>
+  (env.ADMIN_OWNER_EMAILS ?? "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
+
 /** First-time setup with a single-use code: choose the admin password, then enrol TOTP. */
 adminAuth.post("/setup", zValidator("json", z.object({ email: emailSchema, setupCode: z.string().max(40), password: z.string().max(200) })), async (c) => {
   const db = c.get("db");
@@ -45,18 +66,11 @@ adminAuth.post("/setup", zValidator("json", z.object({ email: emailSchema, setup
   const problem = adminPasswordProblem(password, email);
   if (problem) return c.json({ error: problem }, 422);
 
-  const secret = newTotpSecret();
-  const { ciphertext, iv } = await encryptSecret(secret, c.env.KEY_ENCRYPTION_SECRET, totpAad(row.u.id));
   // The setup code is consumed here; TOTP must be confirmed within 5 minutes to finish.
-  await db.update(adminFactors).set({
-    passwordHash: await hashAdminPassword(password), setupCodeHash: null, setupExpiresAt: null,
-    secretCiphertext: ciphertext, secretIv: iv, enabled: false, lastStep: 0, recoveryHashes: [], updatedAt: new Date(),
-  }).where(eq(adminFactors.userId, row.u.id));
-  await db.update(adminSessions).set({ revokedAt: new Date() }).where(and(eq(adminSessions.userId, row.u.id), isNull(adminSessions.revokedAt)));
+  const enrol = await startEnrolment(c, row.u.id, row.u.email, password);
   await clearFailures(db, key);
   await audit(db, c, { adminId: row.u.id, adminEmail: row.u.email }, "admin.setup.started", "user", row.u.id);
-  const pendingToken = await signPending({ uid: row.u.id, stage: "enroll", ua: await ua(c.req.header("user-agent")) }, pendingSecret(c.env));
-  return c.json({ stage: "enroll", pendingToken, secret, otpauthUrl: otpauthUrl(secret, row.u.email) });
+  return c.json(enrol);
 });
 
 /** Step 1: admin password. Every failure looks the same and counts toward the lockout. */
@@ -68,6 +82,20 @@ adminAuth.post("/login", zValidator("json", z.object({ email: emailSchema, passw
   if (locked) return c.json({ error: lockedMessage(locked) }, 429);
 
   const row = await findAdmin(db, email);
+
+  // First sign-in without a setup code: an owner (ADMIN_OWNER_EMAILS, or already admin/owner) whose
+  // admin access isn't set up yet may use ADMIN_DEFAULT_PASSWORD. It becomes their admin password and
+  // they go straight to authenticator enrolment. Once enrolled, the default password stops being special.
+  const defaultPassword = c.env.ADMIN_DEFAULT_PASSWORD;
+  if (row && !row.f?.enabled && !row.u.banned && defaultPassword && safeEqual(password, defaultPassword)
+    && (isAdminRole(row.u.role) || ownerEmails(c.env).includes(email))) {
+    if (!isAdminRole(row.u.role)) await db.update(user).set({ role: "owner" }).where(eq(user.id, row.u.id));
+    const enrol = await startEnrolment(c, row.u.id, row.u.email, password);
+    await clearFailures(db, key);
+    await audit(db, c, { adminId: row.u.id, adminEmail: row.u.email }, "admin.setup.started", "user", row.u.id, { via: "default_password" });
+    return c.json(enrol);
+  }
+
   const passwordOk = await verifyAdminPassword(password, row?.f?.passwordHash); // runs even when there's no row
   if (!row || !passwordOk || !isAdminRole(row.u.role) || row.u.banned || !row.f?.enabled) {
     await recordFailure(db, key);

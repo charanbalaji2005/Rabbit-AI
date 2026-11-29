@@ -269,6 +269,11 @@ export function displayValue(column: string, value: unknown, max = 300): unknown
 
 /* ---------- client IP ---------- */
 
+/**
+ * Client IP from headers the proxy sets itself (Cloudflare in front of Render/Workers). The first
+ * X-Forwarded-For entry is deliberately not used: a client can put any address there, which would
+ * let it dodge the login lockout or slip past ADMIN_IP_ALLOWLIST.
+ */
 export function clientIp(headers: Headers): string {
-  return headers.get("cf-connecting-ip") ?? headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? headers.get("x-real-ip") ?? "unknown";
+  return headers.get("cf-connecting-ip")?.trim() || headers.get("true-client-ip")?.trim() || headers.get("x-real-ip")?.trim() || "unknown";
 }

@@ -41,6 +41,14 @@ class _FakeAuthApi extends ApiClient {
 
   @override
   Future<String?> token() async => savedToken;
+
+  /// What GET /email/delivery reports.
+  Map<String, Object?> delivery = {'status': 'sent'};
+  @override
+  Future<dynamic> get(String path, {Map<String, String>? query}) async {
+    if (path == '/email/delivery') return delivery;
+    throw ApiException(404, 'unexpected $path');
+  }
 }
 
 void main() {
@@ -89,5 +97,24 @@ void main() {
     expect(container.read(authControllerProvider).valueOrNull?.email, 'ada@example.com');
     expect(api.savedToken, 'session-token');
     await t.pump(const Duration(seconds: 3));
+  });
+
+  testWidgets('explains when the code email could not be delivered', (t) async {
+    t.view.physicalSize = const Size(390 * 3, 844 * 3);
+    t.view.devicePixelRatio = 3;
+    final api = _FakeAuthApi()..delivery = {'status': 'failed', 'reason': 'Rabbit AI can’t email this address yet: email sending is still in test mode.'};
+    final container = ProviderContainer(overrides: [apiProvider.overrideWithValue(api)]);
+    addTearDown(container.dispose);
+    await t.pumpWidget(UncontrolledProviderScope(
+      container: container,
+      child: MaterialApp(theme: ThemeData(extensions: const [NxColors.light]), home: const VerifyEmailScreen(email: 'cha@srmap.edu.in')),
+    ));
+    expect(find.text('The code email didn’t go out'), findsNothing);
+    await t.pump(const Duration(seconds: 4));
+    await t.pump(const Duration(milliseconds: 500));
+    expect(find.text('The code email didn’t go out'), findsOneWidget);
+    expect(find.textContaining('test mode'), findsOneWidget);
+    expect(find.text('Google'), findsOneWidget);
+    await t.pump(const Duration(seconds: 10));
   });
 }

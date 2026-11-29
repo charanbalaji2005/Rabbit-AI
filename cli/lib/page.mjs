@@ -28,7 +28,7 @@ const bunny = (good) => `
     <ellipse cx="100" cy="100" rx="50" ry="44" fill="url(#clay)"/>
     ${good
       ? `<path d="M72.5 101 Q81 91 89.5 101 M110.5 101 Q119 91 127.5 101" fill="none" stroke="#2a2438" stroke-width="3.4" stroke-linecap="round"/>`
-      : `<path d="M72 89 L87 93 M128 89 L113 93" stroke="#2a2438" stroke-width="2.6" stroke-linecap="round"/>
+      : `<path d="M72 92 L87 87 M128 92 L113 87" stroke="#2a2438" stroke-width="2.6" stroke-linecap="round"/>
          <ellipse class="eye" cx="81" cy="100" rx="4" ry="5.2" fill="#2a2438"/><ellipse class="eye" cx="119" cy="100" rx="4" ry="5.2" fill="#2a2438"/>`}
     <ellipse cx="72" cy="110" rx="9" ry="5" fill="url(#blush)"/><ellipse cx="128" cy="110" rx="9" ry="5" fill="url(#blush)"/>
     <ellipse cx="100" cy="107" rx="3" ry="2" fill="#f58aae"/>
@@ -71,8 +71,8 @@ h1{font-size:22px;margin:0 0 10px}p{color:#a8a29e;margin:0;line-height:1.5}code{
 .ear{transform-box:view-box}
 .good .ear-l{transform-origin:80px 74px;animation:earL 2.4s ease-in-out infinite}
 .good .ear-r{transform-origin:120px 74px;animation:earR 2.4s ease-in-out infinite}
-.bad .ear-l{transform-origin:80px 74px;transform:rotate(-34deg)}
-.bad .ear-r{transform-origin:120px 74px;transform:rotate(34deg)}
+.bad .ear-l{transform-origin:80px 74px;transform:rotate(-58deg)}
+.bad .ear-r{transform-origin:120px 74px;transform:rotate(58deg)}
 .arm{transform-box:view-box}
 .arm-l{transform-origin:79px 140px;animation:waveL 1.2s ease-in-out infinite}
 .arm-r{transform-origin:121px 140px;animation:waveR 1.2s ease-in-out infinite}

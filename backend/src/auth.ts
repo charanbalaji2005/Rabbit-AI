@@ -6,6 +6,7 @@ import { account, session, user, verification } from "./db/schema";
 import type { Env } from "./env";
 import { sendMail } from "./lib/email";
 import { otpEmail, resetPasswordEmail, welcomeEmail } from "./lib/email-templates";
+import { recordDelivery } from "./lib/email-delivery";
 
 export function allowedOrigins(env: Env): string[] {
   return env.ALLOWED_ORIGINS.split(",").map((o) => o.trim()).filter(Boolean);
@@ -74,6 +75,10 @@ export function authOptions(env: Env) {
     account: { accountLinking: { enabled: true, trustedProviders: ["google", "github"] } },
     session: { expiresIn: 60 * 60 * 24 * 30, updateAge: 60 * 60 * 24 },
     rateLimit: { enabled: true, window: 60, max: 30 },
+    // Rate limits are per client IP. Render and Cloudflare Workers sit behind Cloudflare, which sets these
+    // single-value headers itself (a client can't spoof them). X-Forwarded-For isn't listed: on Render it
+    // holds several hops, so Better Auth would skip it and lump every user into one shared bucket.
+    advanced: { ipAddress: { ipAddressHeaders: authIpHeaders(env) } },
     plugins: [
       bearer(),
       emailOTP({
@@ -87,11 +92,27 @@ export function authOptions(env: Env) {
         rateLimit: { window: 60, max: 3 },
         sendVerificationOTP: async ({ email, otp, type }) => {
           const m = otpEmail(otp, type);
-          await sendMail(env, { to: email, ...m, tags: [{ name: "type", value: `otp_${type.replace(/-/g, "_")}` }] });
+          try {
+            await sendMail(env, { to: email, ...m, tags: [{ name: "type", value: `otp_${type.replace(/-/g, "_")}` }] });
+            recordDelivery(email, { ok: true });
+          } catch (e) {
+            // Better Auth swallows this error, so record it for the app's verify screen to show.
+            recordDelivery(email, { ok: false, error: e });
+            console.error("verification code email failed", e instanceof Error ? e.message : e);
+            throw e;
+          }
         },
       }),
     ],
   } satisfies Omit<BetterAuthOptions, "database">;
+}
+
+export const DEFAULT_IP_HEADERS = ["cf-connecting-ip", "true-client-ip", "x-real-ip"];
+
+/** Client-IP headers, most trusted first. Override with AUTH_IP_HEADERS (comma-separated) for other hosts. */
+export function authIpHeaders(env: Env): string[] {
+  const custom = (env.AUTH_IP_HEADERS ?? "").split(",").map((h) => h.trim().toLowerCase()).filter(Boolean);
+  return custom.length ? custom : DEFAULT_IP_HEADERS;
 }
 
 export function escapeHtml(s: string): string {

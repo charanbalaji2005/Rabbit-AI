@@ -229,6 +229,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           const SizedBox(height: 18),
           _primary('Continue', _login),
           const SizedBox(height: 10),
+          Text('First time? Owners sign in with the default admin password, then link an authenticator app.',
+              textAlign: TextAlign.center, style: TextStyle(color: context.ac.faint, fontSize: 12.5)),
+          const SizedBox(height: 4),
           TextButton.icon(
             onPressed: () {
               _password.clear();

@@ -20,6 +20,7 @@ OPENAI_FREE_MODELS=gpt-4.1-mini,gpt-4o-mini
 # Admin panel (see ADMIN_API.md). Keep ADMIN_ENABLED=false unless you use it.
 ADMIN_ENABLED=false
 ADMIN_OWNER_EMAILS=you@example.com
+ADMIN_DEFAULT_PASSWORD=
 ADMIN_ORIGINS=http://localhost:5174
 ADMIN_IP_ALLOWLIST=
 

@@ -32,7 +32,7 @@ then enrol TOTP. After that, sign in with email + admin password + TOTP.
 | Method | Path | Body | Response |
 |---|---|---|---|
 | POST | `/auth/setup` | `{ email, setupCode, password }` | `{ stage: "enroll", pendingToken, secret, otpauthUrl }` |
-| POST | `/auth/login` | `{ email, password }` | `{ stage: "totp", pendingToken }` |
+| POST | `/auth/login` | `{ email, password }` | `{ stage: "totp", pendingToken }`, or `{ stage: "enroll", pendingToken, secret, otpauthUrl }` on an owner's first sign-in with `ADMIN_DEFAULT_PASSWORD` (no setup code needed) |
 | POST | `/auth/verify` | `{ pendingToken, code }` | `{ token, expiresAt, admin: Admin, recoveryCodes?: string[] }` (`recoveryCodes` only right after enrolment) |
 | POST | `/auth/elevate` | `{ code }` | `{ elevatedUntil }` |
 | POST | `/auth/logout` | | `{ ok: true }` |
@@ -55,7 +55,8 @@ Five failed logins in 15 minutes lock that email and IP for 15 minutes (`429`).
   "messages": [{ "day": "2026-11-01", "count": 40 }],
   "usage": { "byProvider": [{ "provider", "count", "errors", "avgMs" }], "byStatus": [{ "status", "count" }] },
   "freeTier": { "todayMessages", "todayUsers", "dailyLimit" },
-  "topUsers": [{ "id", "name", "email", "messages" }]
+  "topUsers": [{ "id", "name", "email", "messages" }],
+  "signInMethods": [{ "provider": "credential | google | github", "users" }]
 }
 ```
 `signups` and `messages` always contain 30 days, oldest first, with zero-filled gaps.
@@ -101,7 +102,7 @@ byModel: [{ provider, model, count }], bySource: [{ source, count }] }` (`byDay`
 - `GET /settings` → `{ settings: { maintenanceMode, maintenanceMessage, registrationOpen, freeDailyMessages }, defaults: { freeDailyMessages } }`
   `freeDailyMessages: null` means "use the server default".
 - `PUT /settings` (partial body) **[owner] [elevated]** → `{ settings }`
-- `GET /system` → `{ env: { appEnv, freeTierGroq, freeGemini, serverOpenAI, workersAI, email, googleSignIn, ipAllowlist }, version, serverTime }`
+- `GET /system` → `{ env: { appEnv, freeTierGroq, freeGemini, serverOpenAI, workersAI, email, googleSignIn, githubSignIn, ipAllowlist }, defaultAI: { provider: "Groq", model } | null, auth: { cliLoginUrl, googleCallback, githubCallback }, defaults, version, serverTime }`
 - `GET /audit?page=&action=&q=` → `{ entries: [{ id, adminEmail, action, targetType, targetId, details, ip, userAgent, createdAt }], total, page, pageSize }`
 
 ## Database

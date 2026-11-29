@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { cors } from "hono/cors";
 import { secureHeaders } from "hono/secure-headers";
-import { allowedOrigins, createAuth, resetPasswordPage } from "./auth";
+import { allowedOrigins, authIpHeaders, createAuth, resetPasswordPage } from "./auth";
 import { getDb } from "./db/client";
 import type { AppEnv } from "./env";
 import { HttpError, ProviderError, providerErrorMessage } from "./lib/errors";
@@ -54,7 +54,12 @@ app.use("/api/auth/*", appCors);
 app.use("/v1/*", appCors);
 app.use("/api/v1/*", cors({ origin: "*", allowHeaders: ["Content-Type", "Authorization"], allowMethods: ["GET", "POST", "OPTIONS"] }));
 
-app.get("/health", (c) => c.json({ ok: true, openModels: Boolean(c.env.AI) }));
+app.get("/health", (c) => c.json({
+  ok: true,
+  openModels: Boolean(c.env.AI),
+  // Which client-IP header this host provides (name only), so per-user rate limiting can be confirmed.
+  clientIpHeader: authIpHeaders(c.env).find((h) => c.req.header(h)) ?? null,
+}));
 app.on(["GET", "POST"], "/api/auth/*", async (c) => {
   // Registration can be closed from the admin panel; existing users can still sign in.
   if (c.req.method === "POST" && /\/sign-up\//.test(c.req.path) && !(await getSettings(c.get("db"))).registrationOpen) {

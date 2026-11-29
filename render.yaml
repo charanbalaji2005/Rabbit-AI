@@ -44,5 +44,7 @@ services:
         value: gemini-3.5-flash
       - key: RESEND_API_KEY
         sync: false
+      - key: ADMIN_DEFAULT_PASSWORD
+        sync: false
       - key: EMAIL_FROM
         value: onboarding@resend.dev

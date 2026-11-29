@@ -30,6 +30,8 @@ export async function request(path, { method = "GET", body, token, headers = {},
       signal,
       headers: {
         Accept: "application/json",
+        // Lets the admin panel label sessions created from the terminal as "CLI".
+        "User-Agent": `rabbit-cli/2.0.0 (node ${process.version})`,
         ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
         // Better Auth's CSRF check wants a trusted Origin on authenticated POSTs; the server's own is.

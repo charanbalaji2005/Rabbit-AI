@@ -124,3 +124,18 @@ describe("unsubscribe tokens", () => {
     expect(await checkUnsubscribeToken("other", "user-1", t)).toBe(false);
   });
 });
+
+describe("code email delivery status", () => {
+  it("records a refused delivery with an actionable reason", async () => {
+    const { recordDelivery, deliveryStatus } = await import("../src/lib/email-delivery");
+    const { EmailError } = await import("../src/lib/email");
+    expect(deliveryStatus("x@srmap.edu.in")).toEqual({ status: "unknown" });
+    recordDelivery("X@srmap.edu.in", { ok: false, error: new EmailError(403, "Email provider returned 403: You can only send testing emails to your own email address (me@gmail.com).") });
+    const s = deliveryStatus("x@srmap.edu.in");
+    expect(s.status).toBe("failed");
+    expect(s.reason).toMatch(/test mode/);
+    expect(s.reason).not.toContain("me@gmail.com"); // never leak the account owner's address
+    recordDelivery("x@srmap.edu.in", { ok: true });
+    expect(deliveryStatus("x@srmap.edu.in")).toEqual({ status: "sent" });
+  });
+});
