@@ -36,6 +36,13 @@ android {
             signingConfig = signingConfigs.getByName("debug")
         }
     }
+
+    // Android lint crashes on google_sign_in's Java sources (CommentDetector bug), which
+    // fails `flutter build apk --release`. Skip the release lint pass; Dart code is still analyzed.
+    lint {
+        checkReleaseBuilds = false
+        abortOnError = false
+    }
 }
 
 kotlin {
