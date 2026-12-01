@@ -35,6 +35,13 @@ export interface Env {
   OPENAI_API_KEY?: string;
   /** Comma-separated OpenAI model IDs offered on the server key (default: gpt-4.1-mini,gpt-4o-mini). */
   OPENAI_FREE_MODELS?: string;
+  /** Image generation: Gemini image model(s), comma-separated (default gemini-2.5-flash-image,…). */
+  GEMINI_IMAGE_MODEL?: string;
+  /** Pollinations API key (free at enter.pollinations.ai); without it anonymous access is rate-limited. */
+  POLLINATIONS_API_KEY?: string;
+  /** "true" lets image generation fall back to OpenAI gpt-image-1 (billed to the OpenAI key). */
+  IMAGE_OPENAI?: string;
+  OPENAI_IMAGE_MODEL?: string;
   FREE_DAILY_MESSAGES?: string;
   /** Admin panel: the /admin/api routes 404 unless this is "true". */
   ADMIN_ENABLED?: string;

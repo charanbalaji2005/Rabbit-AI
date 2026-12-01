@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -42,7 +43,8 @@ class PendingFile {
   String? id, error, kind;
   http.Client? client;
   int get size => bytes.length;
-  MsgFile? get asMsgFile => id == null ? null : MsgFile(id: id!, name: name, kind: kind ?? 'document', size: size);
+  bool get isImage => RegExp(r'\.(png|jpe?g|webp)$', caseSensitive: false).hasMatch(name);
+  MsgFile? get asMsgFile => id == null ? null : MsgFile(id: id!, name: name, kind: kind ?? (isImage ? 'image' : 'document'), size: size, bytes: isImage ? bytes : null);
 }
 
 Future<void> uploadPending(ApiClient api, PendingFile f, VoidCallback changed) async {
@@ -107,12 +109,18 @@ class PendingFileCard extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(8, 8, 4, 8),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Row(children: [
-              Container(
-                width: 36,
-                height: 36,
-                decoration: BoxDecoration(color: st.color.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(10)),
-                child: Icon(st.icon, color: st.color, size: 20),
-              ),
+              if (file.isImage)
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(10),
+                  child: Image.memory(Uint8List.fromList(file.bytes), width: 44, height: 44, fit: BoxFit.cover, gaplessPlayback: true, cacheWidth: 132),
+                )
+              else
+                Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(color: st.color.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(10)),
+                  child: Icon(st.icon, color: st.color, size: 20),
+                ),
               const SizedBox(width: 8),
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -158,6 +166,21 @@ class MessageFileChip extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final st = fileStyle(file.name, file.kind);
+    if (file.isImage) {
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 6, left: 6),
+        child: GestureDetector(
+          onTap: () => showAttachmentPreview(context, ref.read(apiProvider), file),
+          child: Hero(
+            tag: 'img-${file.id}',
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(18),
+              child: SizedBox(width: 190, height: 190, child: AttachmentImage(file: file)),
+            ),
+          ),
+        ),
+      );
+    }
     return Padding(
       padding: const EdgeInsets.only(bottom: 6, left: 6),
       child: DepthButton(
@@ -247,3 +270,37 @@ Future<void> showAttachmentPreview(BuildContext context, ApiClient api, MsgFile 
         ),
       ),
     );
+
+
+/// Image of an attachment: local bytes when just sent, otherwise loaded once from the server.
+class AttachmentImage extends ConsumerWidget {
+  const AttachmentImage({required this.file});
+  final MsgFile file;
+  static final _cache = <String, Future<Uint8List?>>{};
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final nx = context.nx;
+    if (file.bytes != null) return Image.memory(Uint8List.fromList(file.bytes!), fit: BoxFit.cover, cacheWidth: 570, gaplessPlayback: true);
+    final future = _cache.putIfAbsent(file.id, () async {
+      final data = await ref.read(apiProvider).get('/v1/attachments/${file.id}') as Map;
+      final uri = (data['preview'] as Map?)?['image'] as String?;
+      final i = uri?.indexOf('base64,') ?? -1;
+      return i < 0 ? null : base64Decode(uri!.substring(i + 7));
+    });
+    return FutureBuilder<Uint8List?>(
+      future: future,
+      builder: (context, snap) {
+        final b = snap.data;
+        if (b != null) return Image.memory(b, fit: BoxFit.cover, cacheWidth: 570, gaplessPlayback: true);
+        return Container(
+          color: nx.raised,
+          alignment: Alignment.center,
+          child: snap.hasError || snap.connectionState == ConnectionState.done
+              ? Icon(Icons.image_not_supported_outlined, color: nx.muted)
+              : const SizedBox.square(dimension: 22, child: CircularProgressIndicator(strokeWidth: 2)),
+        );
+      },
+    );
+  }
+}

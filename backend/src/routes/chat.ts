@@ -3,6 +3,8 @@ import { and, asc, count, desc, eq, inArray } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 import { attachments, conversations, messages, usageLogs } from "../db/schema";
+import { generateImage } from "../services/image-gen";
+import { toBase64 } from "../lib/crypto";
 import type { AppEnv } from "../env";
 import { HttpError } from "../lib/errors";
 import { ownedAgent } from "../lib/ownership";
@@ -89,6 +91,51 @@ chat.post("/chat", zValidator("json", chatBody), async (c) => {
   const searchMode = body.webSearch === undefined ? ((agent?.webSearch ?? "auto") as "off" | "auto" | "always") : body.webSearch ? "always" : "off";
   const lastAssistant = [...history].reverse().find((m) => m.role === "assistant");
   const decision = await decideTools(c.env, { message: body.message, lastAssistant: lastAssistant?.content, hasHistory: history.length > 0, searchMode });
+
+  // Image generation (services/image-gen.ts: Gemini → Pollinations → optional OpenAI). The image is
+  // stored like an uploaded attachment, so it stays private and loads in the app via the API.
+  if (decision.tool === "image") {
+    const prompt = decision.query ?? body.message;
+    const label = prompt.replace(/[*_`\[\]]/g, "").slice(0, 120);
+    const ch = sseChannel(c.req.raw.signal);
+    c.executionCtx.waitUntil((async () => {
+      await ch.send("meta", { conversationId: incognito ? null : conversation.id, messageId: null, provider: "nexora-tool", model: "image", title: conversation.title, incognito });
+      let reply: string;
+      let messageId: string | null = null;
+      try {
+        const img = await generateImage(c.env, prompt);
+        const b64 = toBase64(img.bytes);
+        if (incognito) {
+          reply = `Here’s your image of **${label}**:\n\n![${label}](data:${img.mime};base64,${b64})`;
+        } else {
+          const [, a2] = await db.insert(messages).values([
+            { conversationId: conversation.id, userId: user.id, role: "user", content: body.message },
+            { conversationId: conversation.id, userId: user.id, role: "assistant", content: "", provider: "nexora-tool", model: "image", usage: { tool: { name: "image", provider: img.provider } } },
+          ]).returning({ id: messages.id });
+          messageId = a2!.id;
+          const [att] = await db.insert(attachments).values({
+            userId: user.id, conversationId: conversation.id, messageId, name: `${label.slice(0, 60) || "image"}.png`, mime: img.mime,
+            size: img.bytes.byteLength, kind: "image", status: "ready", imageData: b64, meta: { generated: true, provider: img.provider, prompt },
+          }).returning({ id: attachments.id });
+          reply = `Here’s your image of **${label}**:\n\n![${label}](attachment:${att!.id})\n\nWant changes? Ask again with more detail.`;
+          await db.update(messages).set({ content: reply }).where(eq(messages.id, messageId));
+        }
+      } catch {
+        reply = "I couldn’t create that image right now: the image services are busy or not set up on this server. Try again in a minute.";
+        if (!incognito) {
+          await db.insert(messages).values([
+            { conversationId: conversation.id, userId: user.id, role: "user", content: body.message },
+            { conversationId: conversation.id, userId: user.id, role: "assistant", content: reply, provider: "nexora-tool", model: "image" },
+          ]);
+        }
+      }
+      if (messageId) await ch.send("meta", { conversationId: conversation.id, messageId, provider: "nexora-tool", model: "image", title: conversation.title });
+      await ch.send("delta", { text: reply });
+      await ch.send("done", { status: "complete" });
+      await ch.close();
+    })());
+    return ch.response();
+  }
 
   if ((decision.tool === "share" || decision.tool === "unshare") && (incognito || conversation.locked)) {
     const reply = incognito ? "Incognito chats aren’t saved, so there’s nothing to share. Start a normal chat to share it." : "This chat is locked. Unlock it from History before sharing.";

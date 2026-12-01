@@ -44,6 +44,13 @@ services:
         value: gemini-3.5-flash
       - key: RESEND_API_KEY
         sync: false
+      # Image generation ("create an image of…"): free key from enter.pollinations.ai lifts the
+      # anonymous 1-image-per-45s limit. Gemini is used first when the Google account has image quota.
+      - key: POLLINATIONS_API_KEY
+        sync: false
+      # "true" lets image generation fall back to OpenAI gpt-image-1 (billed to OPENAI_API_KEY).
+      - key: IMAGE_OPENAI
+        value: "false"
       - key: ADMIN_DEFAULT_PASSWORD
         sync: false
       - key: EMAIL_FROM

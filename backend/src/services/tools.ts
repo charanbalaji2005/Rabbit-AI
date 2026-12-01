@@ -2,7 +2,7 @@ import type { Env } from "../env";
 import { looksTimeSensitive } from "./websearch";
 import { serverKey } from "./key-pool";
 
-export type ToolName = "none" | "web_search" | "github_search" | "regenerate" | "share" | "unshare";
+export type ToolName = "none" | "web_search" | "github_search" | "regenerate" | "share" | "unshare" | "image";
 
 export interface ToolDecision {
   tool: ToolName;
@@ -21,6 +21,16 @@ export interface ToolDecision {
 const REGEN = /^(?:please\s+)?(?:regenerate|retry|try again|redo|re-?do it|another (?:answer|version|try)|answer (?:that )?again|give me (?:a )?(?:different|another) (?:answer|version)|rewrite (?:that|it|your (?:last )?(?:answer|reply)))\b[\s,:.!-]*(.*)$/is;
 const SHARE = /\b(?:share (?:this|the|my) (?:chat|conversation|thread)|(?:create|make|get|give me|generate) (?:a )?(?:share|sharing|public) link|share link for (?:this|the) (?:chat|conversation))\b/i;
 const UNSHARE = /\b(?:stop sharing|unshare|revoke (?:the )?(?:share |public )?link|make (?:this|the|it|my) (?:chat |conversation )?private|disable (?:the )?share link)\b/i;
+// "create an image of…", "draw a cat", "generate a logo for…"
+const IMAGE = /^(?:(?:please|can you|could you|pls|hey)[\s,]+)*(?:(?:generate|create|make|draw|paint|design|render|produce|imagine)\b.{0,24}?\b(?:image|picture|photo|pic|drawing|illustration|art(?:work)?|logo|wallpaper|portrait|sketch|poster|icon)s?\b|(?:draw|imagine)\b)/i;
+const IMAGE_LEAD = /^(?:(?:please|can you|could you|pls|hey)[\s,]+)*(?:generate|create|make|draw|paint|design|render|produce|imagine)\s+(?:me\s+)?(?:an?\s+|the\s+|some\s+)?(?:(?:ai\s+)?(?:image|picture|photo|pic|drawing|illustration|art(?:work)?|wallpaper|portrait|sketch|poster)s?\s+)?(?:of|showing|with|for|that shows)?\s*/i;
+
+/** Prompt for image generation from a request like "create an image of a red fox". Exported for tests. */
+export function imagePrompt(message: string): string {
+  const p = message.trim().replace(IMAGE_LEAD, "").replace(/[.!?]+$/, "").trim();
+  return (p || message.trim()).slice(0, 500);
+}
+
 const NO_SEARCH = /^(?:hi|hello|hey|thanks|thank you|ok|okay|cool|great|nice|yes|no|sure)\b[!. ]*$/i;
 const FACTUAL = /\b(?:who|what|when|where|which|how (?:much|many|old|tall|far)|price|cost|compare|vs\.?|versus|news|release|launched|ceo|founder|population|weather|score|stock|rate|best .* (?:in|for) 20\d\d|look up|search (?:for|the web)|google|find (?:me )?(?:info|information|sources))\b/i;
 const NOT_WEB = /```|\b(?:code|function|bug|error|stack ?trace|refactor|regex|sql|write (?:me )?(?:a|an)|draft|rewrite|translate|summari[sz]e (?:this|the following)|poem|story|essay|explain (?:this|the following)|my (?:resume|cv|document|file))\b/i;
@@ -45,6 +55,7 @@ export function githubQuery(message: string): { query: string; count: number; la
 /** Free rules handle the obvious cases with zero tokens. Exported for tests. */
 export function ruleDecision(message: string, opts: { hasHistory: boolean; searchMode: "off" | "auto" | "always" }): ToolDecision | "ask_model" {
   const m = message.trim();
+  if (m.length < 600 && IMAGE.test(m)) return { tool: "image", query: imagePrompt(m), via: "rule" };
   const regen = m.length < 200 ? m.match(REGEN) : null;
   if (regen && opts.hasHistory) return { tool: "regenerate", modifier: regen[1]?.trim() || undefined, via: "rule" };
   if (opts.hasHistory && UNSHARE.test(m)) return { tool: "unshare", via: "rule" };

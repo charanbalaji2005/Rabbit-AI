@@ -86,7 +86,8 @@ class _ComposerState extends ConsumerState<Composer> {
   }
 
   bool get _uploading => _files.any((f) => f.status == 'uploading' || f.status == 'processing');
-  bool get _canSend => !widget.streaming && !_uploading && _hasText;
+  bool get _hasReadyFiles => _files.any((f) => f.status == 'ready');
+  bool get _canSend => !widget.streaming && !_uploading && (_hasText || _hasReadyFiles);
 
   void _send() {
     if (widget.target == null) {
@@ -98,8 +99,16 @@ class _ComposerState extends ConsumerState<Composer> {
       return;
     }
     if (!_canSend) return;
+    final failed = _files.where((f) => f.status == 'failed' || f.status == 'cancelled').toList();
+    if (failed.isNotEmpty) {
+      showSnack(context, '“${failed.first.name}” didn’t upload: ${failed.first.error ?? 'try again'}. Retry or remove it first.');
+      return;
+    }
     final ready = _files.where((f) => f.status == 'ready').map((f) => f.asMsgFile!).toList();
-    widget.onSend(_text.text, ready, _web);
+    final text = _text.text.trim().isEmpty && ready.isNotEmpty
+        ? (ready.every((f) => f.isImage) ? 'What’s in this image?' : 'Look at the attached file.')
+        : _text.text;
+    widget.onSend(text, ready, _web);
     _text.clear();
     chatDrafts.remove(widget.draftKey);
     setState(() => _files.removeWhere((f) => f.status == 'ready'));

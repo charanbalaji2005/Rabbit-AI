@@ -1,3 +1,7 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../core/api_client.dart';
+import 'attachments.dart';
+import 'chat_controller.dart';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -279,6 +283,8 @@ class _Prose extends StatelessWidget {
     return MarkdownBody(
       data: text,
       selectable: true,
+      // Images (e.g. ones Rabbit AI generated): rounded, a placeholder while they render, tap to open.
+      imageBuilder: (uri, title, alt) => _ReplyImage(url: uri.toString(), alt: alt),
       styleSheet: MarkdownStyleSheet.fromTheme(Theme.of(context)).copyWith(
         p: TextStyle(fontSize: 15.5, height: 1.55, color: nx.ink),
         code: TextStyle(fontFamily: 'monospace', fontSize: 13.5, backgroundColor: nx.raised),
@@ -639,6 +645,61 @@ class EmailDraftBlock extends StatelessWidget {
           SelectableText(draft.body, style: const TextStyle(height: 1.55, fontSize: 15)),
         ]),
       ),
+    );
+  }
+}
+
+
+class _ReplyImage extends StatelessWidget {
+  const _ReplyImage({required this.url, this.alt});
+  final String url;
+  final String? alt;
+
+  @override
+  Widget build(BuildContext context) {
+    final nx = context.nx;
+    Widget box(Widget child) => Container(
+          width: double.infinity,
+          constraints: const BoxConstraints(maxWidth: 420),
+          margin: const EdgeInsets.symmetric(vertical: 6),
+          child: AspectRatio(aspectRatio: 1, child: ClipRRect(borderRadius: BorderRadius.circular(20), child: child)),
+        );
+    // Generated images live as private attachments ("attachment:<id>"); incognito ones inline.
+    if (url.startsWith('attachment:')) {
+      final file = MsgFile(id: url.substring(11), name: '${alt ?? 'image'}.png', kind: 'image', size: 0);
+      return Consumer(builder: (context, ref, _) => GestureDetector(
+            onTap: () => showAttachmentPreview(context, ref.read(apiProvider), file),
+            child: box(AttachmentImage(file: file)),
+          ));
+    }
+    if (url.startsWith('data:')) {
+      final i = url.indexOf('base64,');
+      if (i > 0) return box(Image.memory(base64Decode(url.substring(i + 7)), fit: BoxFit.cover, gaplessPlayback: true));
+    }
+    return GestureDetector(
+      onTap: () => launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication),
+      child: box(Image.network(
+        url,
+        fit: BoxFit.cover,
+        gaplessPlayback: true,
+        loadingBuilder: (context, child, progress) => progress == null
+            ? child
+            : Container(
+                color: nx.raised,
+                alignment: Alignment.center,
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  const SizedBox.square(dimension: 26, child: CircularProgressIndicator(strokeWidth: 2.4)),
+                  const SizedBox(height: 12),
+                  Text('Creating your image…', style: TextStyle(color: nx.muted, fontSize: 13)),
+                ]),
+              ),
+        errorBuilder: (context, _, __) => Container(
+          color: nx.raised,
+          alignment: Alignment.center,
+          padding: const EdgeInsets.all(16),
+          child: Text('Couldn’t load the image. Tap to open it in your browser.', textAlign: TextAlign.center, style: TextStyle(color: nx.muted)),
+        ),
+      )),
     );
   }
 }

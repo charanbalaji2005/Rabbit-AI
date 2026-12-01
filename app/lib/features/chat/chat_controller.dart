@@ -115,9 +115,13 @@ class MsgSources {
 
 /// A file attached to a message.
 class MsgFile {
-  const MsgFile({required this.id, required this.name, required this.kind, required this.size, this.mime = ''});
+  const MsgFile({required this.id, required this.name, required this.kind, required this.size, this.mime = '', this.bytes});
   final String id, name, kind, mime;
   final int size;
+
+  /// Local copy of an image just sent from this device (instant preview, no download).
+  final List<int>? bytes;
+  bool get isImage => kind == 'image' || RegExp(r'\.(png|jpe?g|webp)$', caseSensitive: false).hasMatch(name);
   factory MsgFile.fromJson(Map<String, dynamic> j) =>
       MsgFile(id: j['id'] as String, name: j['name'] as String, kind: (j['kind'] as String?) ?? 'document', size: (j['size'] as num?)?.toInt() ?? 0, mime: (j['mime'] as String?) ?? '');
 }
