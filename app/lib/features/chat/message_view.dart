@@ -52,16 +52,22 @@ class MessageView extends StatelessWidget {
             ),
           if (msg.files.isNotEmpty)
             Wrap(alignment: WrapAlignment.end, children: [for (final f in msg.files) MessageFileChip(file: f)]),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(22),
-              gradient: LinearGradient(colors: [nx.inverse.withValues(alpha: 0.9), nx.inverse.withValues(alpha: 0.78)], begin: Alignment.topLeft, end: Alignment.bottomRight),
-              boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.12), blurRadius: 14, offset: const Offset(0, 6))],
+          GestureDetector(
+            onLongPress: () => _copyText(context, text),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(22),
+                gradient: LinearGradient(colors: [nx.inverse.withValues(alpha: 0.9), nx.inverse.withValues(alpha: 0.78)], begin: Alignment.topLeft, end: Alignment.bottomRight),
+                boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.12), blurRadius: 14, offset: const Offset(0, 6))],
+              ),
+              child: SelectableText(text, style: TextStyle(fontSize: 15.5, height: 1.45, color: nx.onInverse)),
             ),
-            child: SelectableText(text, style: TextStyle(fontSize: 15.5, height: 1.45, color: nx.onInverse)),
           ),
-          Padding(padding: const EdgeInsets.only(top: 4, right: 6), child: Text(clockTime(msg.createdAt), style: TextStyle(fontSize: 11, color: nx.faint))),
+          Row(mainAxisSize: MainAxisSize.min, children: [
+            LiquidIconButton(tooltip: 'Copy', size: 30, icon: Icons.copy_rounded, onPressed: () => _copyText(context, text)),
+            Padding(padding: const EdgeInsets.only(right: 6), child: Text(clockTime(msg.createdAt), style: TextStyle(fontSize: 11, color: nx.faint))),
+          ]),
         ]),
       ),
     );
@@ -126,6 +132,12 @@ class MessageView extends StatelessWidget {
       ),
     ]),
     );
+  }
+
+  void _copyText(BuildContext context, String text) {
+    Clipboard.setData(ClipboardData(text: text));
+    HapticFeedback.lightImpact();
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Copied')));
   }
 
   Widget _actions(BuildContext context) {

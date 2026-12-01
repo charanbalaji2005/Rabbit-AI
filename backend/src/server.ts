@@ -3,6 +3,7 @@
  * this file reuses the same Hono app and supplies what Workers would otherwise provide:
  * env vars, waitUntil, the hourly retrain cron and a simple in-memory rate limiter.
  */
+import { warmUpEmail } from "./lib/email";
 import { serve } from "@hono/node-server";
 import { app } from "./index";
 import type { Env, RateLimiter } from "./env";
@@ -90,6 +91,9 @@ const executionCtx = {
   passThroughOnException() {},
   props: {},
 } as unknown as ExecutionContext;
+
+// Open the SMTP connection now so the first sign-up code goes out without a cold handshake.
+void warmUpEmail(env);
 
 serve({ fetch: (req) => app.fetch(req, env, executionCtx), port, hostname: "0.0.0.0" }, (info) => {
   console.log(`Rabbit AI API listening on :${info.port} (${publicUrl})`);

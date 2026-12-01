@@ -53,6 +53,7 @@ class _ComposerState extends ConsumerState<Composer> {
   late bool _isEmpty = _text.text.isEmpty;
   bool? _web;
   String _beforeSpeech = '';
+  bool _speechReady = false;
 
   @override
   void initState() {
@@ -128,24 +129,58 @@ class _ComposerState extends ConsumerState<Composer> {
       _setListening(false);
       return;
     }
-    final ok = await _speech.initialize(
-      onStatus: (s) {
-        if (s == 'done' || s == 'notListening') _setListening(false);
-      },
-      onError: (_) => _setListening(false),
-    );
+    // Initialise once: it asks for the microphone permission the first time.
+    if (!_speechReady) {
+      _speechReady = await _speech.initialize(
+        onStatus: (s) {
+          if (s == 'done' || s == 'notListening') _setListening(false);
+        },
+        onError: (e) {
+          _setListening(false);
+          if (mounted) showSnack(context, _speechError(e.errorMsg));
+        },
+      );
+    }
     if (!mounted) return;
-    if (!ok) {
-      showSnack(context, 'Voice input isn’t available. Check microphone permission.');
+    if (!_speechReady) {
+      final permanent = await _speech.hasPermission == false;
+      if (!mounted) return;
+      showSnack(
+        context,
+        permanent
+            ? 'Allow microphone access for Rabbit AI in your phone’s Settings → Apps → Rabbit AI → Permissions.'
+            : 'Voice input isn’t available on this device. Install or enable the Google app (speech services) and try again.',
+      );
       return;
     }
     _beforeSpeech = _text.text.isEmpty ? '' : '${_text.text.trimRight()} ';
+    HapticFeedback.mediumImpact();
     _setListening(true);
-    await _speech.listen(onResult: (r) {
-      _text.text = '$_beforeSpeech${r.recognizedWords}';
-      _text.selection = TextSelection.collapsed(offset: _text.text.length);
-    });
+    await _speech.listen(
+      onResult: (r) {
+        _text.text = '$_beforeSpeech${r.recognizedWords}';
+        _text.selection = TextSelection.collapsed(offset: _text.text.length);
+      },
+      // Long enough for a full question; stops after a 4 s pause. Live words appear as you speak.
+      listenOptions: SpeechListenOptions(
+        listenFor: const Duration(minutes: 1),
+        pauseFor: const Duration(seconds: 4),
+        partialResults: true,
+        listenMode: ListenMode.dictation,
+        cancelOnError: true,
+        autoPunctuation: true,
+      ),
+    );
   }
+
+  String _speechError(String code) => switch (code) {
+        'error_permission' || 'error_insufficient_permissions' => 'Microphone permission is off. Allow it in Settings → Apps → Rabbit AI → Permissions.',
+        'error_no_match' || 'error_speech_timeout' => 'Didn’t catch that. Tap the mic and speak a little closer.',
+        'error_network' || 'error_network_timeout' || 'error_server' => 'Voice needs an internet connection for speech recognition. Check your connection.',
+        'error_busy' || 'error_recognizer_busy' => 'The speech service is busy. Try again in a moment.',
+        'error_audio' || 'error_audio_error' => 'The microphone is being used by another app.',
+        _ => 'Voice input stopped ($code). Try again.',
+      };
 
   void _setListening(bool v) {
     if (!mounted || _listening == v) return;

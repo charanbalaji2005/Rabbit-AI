@@ -12,6 +12,7 @@ import '../../widgets/dot_face.dart';
 import '../../widgets/common.dart';
 import '../auth/auth_repository.dart';
 import 'profile_repository.dart';
+import '../update/update_service.dart';
 import '../chat/chat_lock.dart';
 import '../../widgets/glass.dart';
 import '../../widgets/motion.dart';
@@ -295,6 +296,10 @@ class _WorkspaceTab extends ConsumerWidget {
     final nx = context.nx;
     final mode = ref.watch(themeModeProvider);
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const SizedBox(height: 24),
+      Text('App updates', style: context.text.titleMedium),
+      const SizedBox(height: 10),
+      const UpdateCard(),
       const SizedBox(height: 24),
       Text('Appearance', style: context.text.titleMedium),
       const SizedBox(height: 10),

@@ -16,6 +16,7 @@ import { verifyUnlockToken } from "../services/chat-lock";
 import { formatRepos, githubToken, searchRepos, type RepoResult } from "../services/github";
 import { learnFromChat, memorySettings, recallUserMemories, rememberForUser } from "../services/user-memory";
 import { FILES_GUIDE, FORMAT_GUIDE } from "../services/format";
+import { describeImage, supportsVision } from "../services/vision";
 import { compress } from "../services/compress";
 import type { DB } from "../db/client";
 import type { ImagePart } from "../providers/types";
@@ -146,6 +147,25 @@ chat.post("/chat", zValidator("json", chatBody), async (c) => {
   // Attached files: new ones from this message, plus earlier files in the conversation for follow-ups.
   const fileRows = await loadAttachments(db, user.id, body.attachmentIds ?? [], incognito ? null : conversation.id);
   const newIds = new Set(body.attachmentIds ?? []);
+  // Text-only models can't see images: a server vision model describes them first (and transcribes
+  // any text), and the description is saved so follow-up questions about the image work too.
+  const vision = supportsVision(provider, model);
+  let imageNote = "";
+  if (!vision) {
+    const pending = fileRows.filter((r) => r.kind === "image" && r.imageData && !r.text && newIds.has(r.id)).slice(0, 4);
+    if (pending.length) {
+      const described = await Promise.all(pending.map((r) => describeImage(c.env, { mime: r.mime, data: r.imageData! }, body.message, c.req.raw.signal)));
+      await Promise.all(pending.map(async (r, i) => {
+        const d = described[i];
+        if (!d) return;
+        r.text = d;
+        if (!incognito) await db.update(attachments).set({ text: d, meta: { ...r.meta, describedBy: "vision" } }).where(eq(attachments.id, r.id));
+      }));
+      if (described.some((d) => !d)) {
+        imageNote = "\n\n## Attached image\nThe user attached an image, but it couldn't be read on this server right now. Say so plainly and suggest switching to a model that can see images (for example Gemini) or describing it in words. Don't claim nothing was attached.";
+      }
+    }
+  }
 
   const inserted = incognito ? [{ id: "" }, { id: "" }] : await db.insert(messages).values([
     ...(questionContent ? [] : [{ conversationId: conversation.id, userId: user.id, role: "user", content: userContent }]),
@@ -178,7 +198,7 @@ chat.post("/chat", zValidator("json", chatBody), async (c) => {
     memSettings.enabled ? recallUserMemories(db, c.env, user.id, retrievalQuery, agent ? 4 : 8) : Promise.resolve([] as string[]),
   ]);
   if (web?.results.length) ctx.web = web.results;
-  const files = formatFiles(fileRows, retrievalQuery, newIds);
+  const files = formatFiles(fileRows, retrievalQuery, newIds, vision);
   const repoBlock = repoSearch
     ? repoSearch.results.length
       ? `\n\n## GitHub repositories (live from GitHub search)\nThe user asked for repositories. Present these ${repoSearch.results.length} as a numbered list: **[owner/name](url)** · ★ stars · language, then one line on what it does and who it suits. Use only these repos and their real links; never invent repositories.\n${formatRepos(repoSearch.results)}`
@@ -186,7 +206,7 @@ chat.post("/chat", zValidator("json", chatBody), async (c) => {
     : "";
   const personalBlock = personal.length ? `\n\n## What you know about the user (their saved memory)\nUse it when relevant; don't mention it unprompted:\n${personal.map((m) => `- ${m}`).join("\n")}` : "";
   const system = (agent ? buildSystemPrompt(agent, ctx) : `${DEFAULT_SYSTEM}\n\n${buildSystemPrompt({ name: "Rabbit AI", systemPrompt: " " }, ctx).trim()}`)
-    + personalBlock + repoBlock + `\n\n${FORMAT_GUIDE}` + (files.text ? `\n\n${FILES_GUIDE}\n${files.text}` : "") + regenerateNote;
+    + personalBlock + repoBlock + `\n\n${FORMAT_GUIDE}` + (files.text ? `\n\n${FILES_GUIDE}\n${files.text}` : "") + imageNote + regenerateNote;
   const prompt: ChatMessage[] = [
     { role: "system", content: system },
     ...history.map((m) => ({ role: m.role as ChatMessage["role"], content: m.content })),
@@ -287,11 +307,12 @@ async function loadAttachments(db: DB, userId: string, ids: string[], conversati
     ? await db.select().from(attachments).where(and(eq(attachments.conversationId, conversationId), eq(attachments.userId, userId), eq(attachments.status, "ready")))
       .orderBy(desc(attachments.createdAt)).limit(5)
     : [];
-  return [...fresh, ...earlier.filter((e) => !ids.includes(e.id) && e.kind !== "image")];
+  // Earlier images come along only once described, so follow-ups ("what does the second line say?") work.
+  return [...fresh, ...earlier.filter((e) => !ids.includes(e.id) && (e.kind !== "image" || Boolean(e.text)))];
 }
 
 /** Files become compact, query-focused context (~6k tokens max); images go to vision models. */
-export function formatFiles(rows: FileRow[], query: string, newIds: Set<string>): { text: string; images: ImagePart[]; used: string[] } {
+export function formatFiles(rows: FileRow[], query: string, newIds: Set<string>, vision = true): { text: string; images: ImagePart[]; used: string[] } {
   const docs = rows.filter((r) => r.text);
   const budget = Math.max(3000, Math.floor(24_000 / Math.max(1, docs.length)));
   const text = docs.map((r) => {
@@ -299,6 +320,7 @@ export function formatFiles(rows: FileRow[], query: string, newIds: Set<string>)
     const pages = typeof r.meta.pages === "number" ? ` pages="${r.meta.pages}"` : "";
     return `<file name="${r.name.replace(/"/g, "'")}" type="${r.kind}"${pages}>\n${body.replace(/<\/?file[^>]*>/g, "")}\n</file>`;
   }).join("\n");
-  const images = rows.filter((r) => r.kind === "image" && r.imageData && newIds.has(r.id)).map((r) => ({ mime: r.mime, data: r.imageData! }));
+  // Vision models get the pixels; text-only models get the description (in the <file> blocks above).
+  const images = vision ? rows.filter((r) => r.kind === "image" && r.imageData && newIds.has(r.id)).map((r) => ({ mime: r.mime, data: r.imageData! })) : [];
   return { text, images, used: rows.map((r) => r.name) };
 }

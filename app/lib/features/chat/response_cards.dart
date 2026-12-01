@@ -172,8 +172,106 @@ class ResponseView extends StatelessWidget {
   }
 }
 
+/// Splits Markdown into prose and fenced code blocks (an unclosed fence while streaming counts as code).
+List<({bool code, String text, String lang})> splitCodeFences(String src) {
+  final out = <({bool code, String text, String lang})>[];
+  final fence = RegExp(r'^```([\w+#.-]*)[ \t]*$', multiLine: true);
+  var pos = 0;
+  while (true) {
+    final open = fence.firstMatch(src.substring(pos));
+    if (open == null) break;
+    final start = pos + open.start;
+    final bodyStart = pos + open.end + (pos + open.end < src.length && src[pos + open.end] == '\n' ? 1 : 0);
+    final close = RegExp(r'^```[ \t]*$', multiLine: true).firstMatch(src.substring(bodyStart));
+    if (src.substring(pos, start).trim().isNotEmpty) out.add((code: false, text: src.substring(pos, start), lang: ''));
+    if (close == null) {
+      out.add((code: true, text: src.substring(bodyStart).replaceFirst(RegExp(r'\n$'), ''), lang: open.group(1) ?? ''));
+      return out;
+    }
+    out.add((code: true, text: src.substring(bodyStart, bodyStart + close.start).replaceFirst(RegExp(r'\n$'), ''), lang: open.group(1) ?? ''));
+    pos = bodyStart + close.end;
+  }
+  if (src.substring(pos).trim().isNotEmpty) out.add((code: false, text: src.substring(pos), lang: ''));
+  return out;
+}
+
 class _Md extends StatelessWidget {
   const _Md(this.text);
+  final String text;
+  @override
+  Widget build(BuildContext context) {
+    final parts = splitCodeFences(text);
+    if (parts.length == 1 && !parts.first.code) return _Prose(text);
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      for (final p in parts) p.code ? CodeBox(code: p.text, language: p.lang) : _Prose(p.text),
+    ]);
+  }
+}
+
+/// A code block as its own box: language label, a copy button that confirms with a check, and
+/// horizontal scrolling so long lines never wrap or overflow.
+class CodeBox extends StatefulWidget {
+  const CodeBox({super.key, required this.code, this.language = ''});
+  final String code;
+  final String language;
+  @override
+  State<CodeBox> createState() => _CodeBoxState();
+}
+
+class _CodeBoxState extends State<CodeBox> {
+  bool _copied = false;
+
+  Future<void> _copy() async {
+    await Clipboard.setData(ClipboardData(text: widget.code));
+    HapticFeedback.lightImpact();
+    if (!mounted) return;
+    setState(() => _copied = true);
+    Future.delayed(const Duration(seconds: 2), () {
+      if (mounted) setState(() => _copied = false);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final nx = context.nx;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final bg = dark ? const Color(0xFF101015) : const Color(0xFFF4F4F7);
+    return Container(
+      margin: const EdgeInsets.symmetric(vertical: 8),
+      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(16), border: Border.all(color: nx.border)),
+      clipBehavior: Clip.antiAlias,
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Container(
+          padding: const EdgeInsets.fromLTRB(14, 4, 4, 4),
+          color: nx.ink.withValues(alpha: 0.04),
+          child: Row(children: [
+            Icon(Icons.code_rounded, size: 15, color: nx.muted),
+            const SizedBox(width: 6),
+            Expanded(child: Text(widget.language.isEmpty ? 'code' : widget.language, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: nx.muted))),
+            TextButton.icon(
+              onPressed: _copy,
+              style: TextButton.styleFrom(minimumSize: const Size(0, 32), padding: const EdgeInsets.symmetric(horizontal: 10), visualDensity: VisualDensity.compact),
+              icon: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 220),
+                transitionBuilder: (c, a) => ScaleTransition(scale: a, child: c),
+                child: Icon(_copied ? Icons.check_rounded : Icons.copy_rounded, key: ValueKey(_copied), size: 16, color: _copied ? NxColors.emerald : nx.muted),
+              ),
+              label: Text(_copied ? 'Copied' : 'Copy', style: TextStyle(fontSize: 12.5, color: _copied ? NxColors.emerald : nx.muted)),
+            ),
+          ]),
+        ),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
+          child: SelectableText(widget.code, style: TextStyle(fontFamily: 'monospace', fontSize: 13.5, height: 1.5, color: nx.ink)),
+        ),
+      ]),
+    );
+  }
+}
+
+class _Prose extends StatelessWidget {
+  const _Prose(this.text);
   final String text;
   @override
   Widget build(BuildContext context) {

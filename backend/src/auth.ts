@@ -95,7 +95,12 @@ export function authOptions(env: Env) {
         sendVerificationOTP: async ({ email, otp, type }) => {
           const m = otpEmail(otp, type);
           try {
-            await sendMail(env, { to: email, ...m, tags: [{ name: "type", value: `otp_${type.replace(/-/g, "_")}` }] });
+            // High priority: mail clients surface it first, and some providers fast-track it.
+            await sendMail(env, {
+              to: email, ...m,
+              headers: { "X-Priority": "1", Importance: "high", "X-Entity-Ref-ID": crypto.randomUUID() },
+              tags: [{ name: "type", value: `otp_${type.replace(/-/g, "_")}` }],
+            });
             recordDelivery(email, { ok: true });
           } catch (e) {
             // Better Auth swallows this error, so record it for the app's verify screen to show.

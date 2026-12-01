@@ -9,6 +9,7 @@ import '../core/theme.dart';
 import '../core/util.dart';
 import '../features/auth/auth_repository.dart';
 import '../features/profile/profile_repository.dart';
+import '../features/update/update_service.dart';
 import 'common.dart';
 import 'glass.dart';
 import 'motion.dart';
@@ -43,9 +44,22 @@ class _AppShellState extends ConsumerState<AppShell> {
     if (ok) await ref.read(authControllerProvider.notifier).signOut();
   }
 
+  bool _updateNoticeShown = false;
+
   @override
   Widget build(BuildContext context) {
     final nx = context.nx;
+    // Once per launch: tell the user when a newer release is out.
+    ref.listen(availableUpdateProvider, (_, next) {
+      final r = next.valueOrNull;
+      if (r == null || _updateNoticeShown || !mounted) return;
+      _updateNoticeShown = true;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        duration: const Duration(seconds: 8),
+        content: Text('Rabbit AI v${r.version} is available. See what’s new in Settings.'),
+        action: SnackBarAction(label: 'View', onPressed: () => context.go('/profile')),
+      ));
+    });
     final user = ref.watch(authControllerProvider).valueOrNull;
     final avatar = ref.watch(profileProvider).valueOrNull?.avatarData;
     final width = MediaQuery.sizeOf(context).width;
