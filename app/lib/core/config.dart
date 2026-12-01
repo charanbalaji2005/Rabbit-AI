@@ -2,7 +2,7 @@
 /// flutter run --dart-define=API_BASE_URL=http://localhost:8787
 class AppConfig {
   /// Installed version: keep in sync with `version:` in pubspec.yaml.
-  static const appVersion = '1.1.0';
+  static const appVersion = '1.2.0';
 
   /// GitHub repo whose releases carry the APK (used for update checks).
   static const releasesRepo = 'charanbalaji2005/Rabbit-AI';
