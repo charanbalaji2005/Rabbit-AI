@@ -1,0 +1,183 @@
+{
+  "version": 1,
+  "presets": {
+    "llm": [
+      "qwen2.5-1.5b",
+      "qwen2.5-0.5b",
+      "llama-3.2-1b",
+      "deepseek-r1-1.5b"
+    ],
+    "mobile-all": [
+      "qwen2.5-1.5b",
+      "qwen2.5-0.5b",
+      "llama-3.2-1b",
+      "deepseek-r1-1.5b",
+      "gemma-3-4b-llm",
+      "gemma-3-4b-mmproj",
+      "whisper-tiny",
+      "piper-lessac-onnx",
+      "piper-lessac-json",
+      "minilm-gguf",
+      "sd-1.5",
+      "lcm-dreamshaper-v7"
+    ],
+    "all": [
+      "qwen2.5-1.5b",
+      "qwen2.5-0.5b",
+      "llama-3.2-1b",
+      "deepseek-r1-1.5b",
+      "gemma-3-4b-llm",
+      "gemma-3-4b-mmproj",
+      "whisper-tiny",
+      "piper-lessac-onnx",
+      "piper-lessac-json",
+      "minilm-gguf",
+      "minilm-onnx",
+      "sd-1.5",
+      "lcm-dreamshaper-v7",
+      "flux-1-schnell-q4ks"
+    ]
+  },
+  "models": [
+    {
+      "id": "qwen2.5-1.5b",
+      "name": "Qwen 2.5 1.5B Instruct (Q4_K_M)",
+      "category": "llm",
+      "purpose": "Everyday conversation",
+      "file": "qwen2.5-1.5b-instruct-q4_k_m.gguf",
+      "sizeBytes": 1117320736,
+      "url": "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf",
+      "engineSupportedInApp": true
+    },
+    {
+      "id": "qwen2.5-0.5b",
+      "name": "Qwen 2.5 0.5B Instruct (Q4_K_M)",
+      "category": "llm",
+      "purpose": "Fast lightweight fallback",
+      "file": "qwen2.5-0.5b-instruct-q4_k_m.gguf",
+      "sizeBytes": 491400032,
+      "url": "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf",
+      "engineSupportedInApp": true
+    },
+    {
+      "id": "llama-3.2-1b",
+      "name": "Llama 3.2 1B Instruct (Q4_K_M)",
+      "category": "llm",
+      "purpose": "Lightweight conversation",
+      "file": "Llama-3.2-1B-Instruct-Q4_K_M.gguf",
+      "sizeBytes": 807694464,
+      "url": "https://huggingface.co/bartowski/Llama-3.2-1B-Instruct-GGUF/resolve/main/Llama-3.2-1B-Instruct-Q4_K_M.gguf",
+      "engineSupportedInApp": true
+    },
+    {
+      "id": "deepseek-r1-1.5b",
+      "name": "DeepSeek R1 Distill Qwen 1.5B (Q4_K_M)",
+      "category": "llm",
+      "purpose": "Reasoning and mathematics",
+      "file": "DeepSeek-R1-Distill-Qwen-1.5B-Q4_K_M.gguf",
+      "sizeBytes": 1117320800,
+      "url": "https://huggingface.co/bartowski/DeepSeek-R1-Distill-Qwen-1.5B-GGUF/resolve/main/DeepSeek-R1-Distill-Qwen-1.5B-Q4_K_M.gguf",
+      "engineSupportedInApp": true
+    },
+    {
+      "id": "gemma-3-4b-llm",
+      "name": "Gemma 3 4B IT (Q4_K_M)",
+      "category": "vlm",
+      "purpose": "Advanced text (part 1 of 2)",
+      "file": "gemma-3-4b-it-Q4_K_M.gguf",
+      "sizeBytes": 2489894016,
+      "url": "https://huggingface.co/unsloth/gemma-3-4b-it-GGUF/resolve/main/gemma-3-4b-it-Q4_K_M.gguf",
+      "engineSupportedInApp": true
+    },
+    {
+      "id": "gemma-3-4b-mmproj",
+      "name": "Gemma 3 4B Vision Projector (F16)",
+      "category": "vlm",
+      "purpose": "Vision support for Gemma 3 4B",
+      "file": "mmproj-F16.gguf",
+      "sizeBytes": 851251328,
+      "url": "https://huggingface.co/unsloth/gemma-3-4b-it-GGUF/resolve/main/mmproj-F16.gguf",
+      "engineSupportedInApp": false
+    },
+    {
+      "id": "whisper-tiny",
+      "name": "Whisper Tiny (ggml)",
+      "category": "stt",
+      "purpose": "Offline speech recognition",
+      "file": "ggml-tiny.bin",
+      "sizeBytes": 77691713,
+      "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.bin",
+      "engineSupportedInApp": false
+    },
+    {
+      "id": "piper-lessac-onnx",
+      "name": "Piper TTS en_US Lessac Medium",
+      "category": "tts",
+      "purpose": "Offline voice responses",
+      "file": "en_US-lessac-medium.onnx",
+      "sizeBytes": 63201294,
+      "url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium/en_US-lessac-medium.onnx",
+      "engineSupportedInApp": false
+    },
+    {
+      "id": "piper-lessac-json",
+      "name": "Piper TTS en_US Lessac Config",
+      "category": "tts",
+      "purpose": "Piper voice metadata JSON",
+      "file": "en_US-lessac-medium.onnx.json",
+      "sizeBytes": 4885,
+      "url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium/en_US-lessac-medium.onnx.json",
+      "engineSupportedInApp": false
+    },
+    {
+      "id": "minilm-gguf",
+      "name": "all-MiniLM-L6-v2 (GGUF Q4_K_M)",
+      "category": "embedding",
+      "purpose": "Semantic search and memory",
+      "file": "all-MiniLM-L6-v2-Q4_K_M.gguf",
+      "sizeBytes": 20999104,
+      "url": "https://huggingface.co/second-state/All-MiniLM-L6-v2-Embedding-GGUF/resolve/main/all-MiniLM-L6-v2-Q4_K_M.gguf",
+      "engineSupportedInApp": false
+    },
+    {
+      "id": "minilm-onnx",
+      "name": "all-MiniLM-L6-v2 (ONNX)",
+      "category": "embedding",
+      "purpose": "Semantic search and memory (ONNX format)",
+      "file": "minilm-l6-v2.onnx",
+      "sizeBytes": 90405214,
+      "url": "https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2/resolve/main/onnx/model.onnx",
+      "engineSupportedInApp": false
+    },
+    {
+      "id": "sd-1.5",
+      "name": "Stable Diffusion 1.5 (EMA-only safetensors)",
+      "category": "image",
+      "purpose": "Offline image generation",
+      "file": "v1-5-pruned-emaonly.safetensors",
+      "sizeBytes": 4265146304,
+      "url": "https://huggingface.co/stable-diffusion-v1-5/stable-diffusion-v1-5/resolve/main/v1-5-pruned-emaonly.safetensors",
+      "engineSupportedInApp": false
+    },
+    {
+      "id": "lcm-dreamshaper-v7",
+      "name": "LCM DreamShaper v7",
+      "category": "image",
+      "purpose": "Accelerated image generation",
+      "file": "LCM_Dreamshaper_v7_4k.safetensors",
+      "sizeBytes": 3438495296,
+      "url": "https://huggingface.co/SimianLuo/LCM_Dreamshaper_v7/resolve/main/LCM_Dreamshaper_v7_4k.safetensors",
+      "engineSupportedInApp": false
+    },
+    {
+      "id": "flux-1-schnell-q4ks",
+      "name": "FLUX.1 Schnell (Q4_K_S GGUF)",
+      "category": "image",
+      "purpose": "Heavy experimental image generation",
+      "file": "flux1-schnell-Q4_K_S.gguf",
+      "sizeBytes": 6783943712,
+      "url": "https://huggingface.co/city96/FLUX.1-schnell-gguf/resolve/main/flux1-schnell-Q4_K_S.gguf",
+      "engineSupportedInApp": false
+    }
+  ]
+}

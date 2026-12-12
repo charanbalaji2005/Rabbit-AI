@@ -127,9 +127,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     } catch (_) {/* user picks manually */}
   }
 
-  /// Loads the on-device model in the background so the first reply starts quickly.
+  /// Loads and primes the on-device model in the background so the first reply starts quickly.
   void _warm(String id) {
-    LocalLlm.instance.ensureLoaded(id).then((_) {}, onError: (_) {/* shown when the user sends */});
+    LocalLlm.instance.prime(id); // never throws; errors are shown when the user sends
   }
 
   void _onChat() {

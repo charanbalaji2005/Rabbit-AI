@@ -1,3 +1,13 @@
 .cache/
 out/
 .build-llama/
+download-pack/downloads/
+download-pack/__pycache__/
+__pycache__/
+*.zip
+*.part
+*.gguf
+*.safetensors
+*.onnx
+*.bin
+

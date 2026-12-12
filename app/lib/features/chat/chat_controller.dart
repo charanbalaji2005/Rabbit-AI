@@ -382,15 +382,6 @@ class ChatController extends ChangeNotifier {
     return true;
   }
 
-  static String _localSystemPrompt() {
-    final now = DateTime.now();
-    final date = '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
-    return 'You are Rabbit AI, a helpful assistant running entirely on the user\'s phone, offline. Today is $date. '
-        'Answer clearly and concisely, and use Markdown (lists, code blocks) when it helps. '
-        'You cannot browse the web, open files or see images, and you don\'t know about events after your training data; '
-        'say so briefly when it matters instead of guessing.';
-  }
-
   /// Streams a reply from the on-device model into [reply], using this chat's history as context.
   Future<void> _runLocal(String modelId, ChatMsg reply, {bool fallback = false}) async {
     final llm = LocalLlm.instance;
@@ -422,7 +413,7 @@ class ChatController extends ChangeNotifier {
     StreamSubscription<String>? sub;
     try {
       final gen = llm.generate(modelId: modelId, messages: [
-        {'role': 'system', 'content': _localSystemPrompt()},
+        {'role': 'system', 'content': LocalLlm.systemPrompt()},
         ...recent,
       ]);
       sub = gen.text.listen((piece) {

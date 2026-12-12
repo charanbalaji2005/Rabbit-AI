@@ -18,6 +18,23 @@
       "sha256": "6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e",
       "default": true,
       "originalSizeBytes": 3240099840
+    },
+    {
+      "id": "qwen2.5-0.5b-instruct-q4km",
+      "name": "Qwen2.5 0.5B",
+      "description": "Smallest and fastest. Works on 3-4 GB phones; simpler answers.",
+      "parameters": "0.5B",
+      "quantization": "Q4_K_M",
+      "file": "qwen2.5-0.5b-instruct-q4_k_m.gguf",
+      "sourceModel": "Qwen/Qwen2.5-0.5B-Instruct",
+      "contextLength": 4096,
+      "minRamGb": 3,
+      "license": "Apache-2.0",
+      "licenseUrl": "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct/blob/main/LICENSE",
+      "sizeBytes": 491400032,
+      "sha256": "74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db",
+      "default": false,
+      "originalSizeBytes": 1038090240
     }
   ]
 }

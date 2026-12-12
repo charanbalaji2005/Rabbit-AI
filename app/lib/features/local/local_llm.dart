@@ -277,6 +277,43 @@ class LocalLlm extends ChangeNotifier {
   Future<Map<String, dynamic>> deviceInfo() async =>
       platformSupported ? (await _methods.invokeMapMethod<String, dynamic>('device')) ?? const {} : const {};
 
+  /// System prompt for on-device chats. It's the start of every prompt, so the engine keeps it in
+  /// its KV cache between replies; keep it identical across calls (it only changes once a day).
+  static String systemPrompt() {
+    final now = DateTime.now();
+    final date = '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+    return 'You are Rabbit AI, a helpful assistant running entirely on the user\'s phone, offline. Today is $date. '
+        'Answer clearly and concisely, and use Markdown (lists, code blocks) when it helps. '
+        'You cannot browse the web, open files or see images, and you don\'t know about events after your training data; '
+        'say so briefly when it matters instead of guessing.';
+  }
+
+  final _primed = <String>{};
+
+  /// Loads [modelId] and runs the system prompt through it once, in the background, so the first
+  /// reply starts fast: every weight gets read from storage into RAM, and the system prompt is
+  /// already in the KV cache (the engine reuses the shared prompt prefix). Safe to call often.
+  Future<void> prime(String modelId) async {
+    if (!platformSupported) return;
+    final key = '$modelId|${systemPrompt()}';
+    try {
+      await ensureLoaded(modelId);
+      if (_primed.contains(key)) return;
+      _primed.add(key);
+      await _methods.invokeMapMethod<String, dynamic>('generate', {
+        'requestId': 'prime',
+        'messages': [
+          {'role': 'system', 'content': systemPrompt()},
+          {'role': 'user', 'content': 'Hi'},
+        ],
+        'temperature': 0.0,
+        'maxTokens': 1,
+      });
+    } catch (_) {
+      _primed.remove(key); // retried on the next call; real errors are shown when the user sends
+    }
+  }
+
   /// Generates a reply to [messages] (role: system | user | assistant).
   LocalGeneration generate({
     required String modelId,

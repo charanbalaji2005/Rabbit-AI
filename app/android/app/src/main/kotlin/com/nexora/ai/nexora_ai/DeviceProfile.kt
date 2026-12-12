@@ -20,13 +20,32 @@ internal object DeviceProfile {
         }
     }
 
-    /** Performance + prime cores. Little cores slow llama.cpp's thread sync down, so they're left out. */
+    /** Kernel's relative performance per core (1024 = fastest), which accounts for core type, not only clock. */
+    private val capacities: List<Long> by lazy {
+        (0 until Runtime.getRuntime().availableProcessors()).mapNotNull { i ->
+            runCatching { File("/sys/devices/system/cpu/cpu$i/cpu_capacity").readText().trim().toLong() }.getOrNull()
+        }
+    }
+
+    /**
+     * Performance + prime cores. llama.cpp splits every step evenly across its threads and waits
+     * for the slowest, so one efficiency core (A55/A510/A520, 2-3x slower) holds all the others
+     * back: they're left out.
+     *
+     * Clock speed alone can't tell them apart on mid-range chips (e.g. 2x A78 @ 2.6 GHz +
+     * 6x A55 @ 2.0 GHz), so the kernel's cpu_capacity is used when the phone reports it.
+     */
     fun bigCores(): Int {
         val cores = Runtime.getRuntime().availableProcessors()
+        val caps = capacities
+        if (caps.size == cores && caps.max() > 0) {
+            val top = caps.max()
+            return caps.count { it >= top * 0.5 }.coerceIn(1, 8)
+        }
         val freqs = maxFreqs
         if (freqs.isEmpty()) return (cores / 2).coerceIn(1, 8)
         val top = freqs.max()
-        return freqs.count { it >= top * 0.7 }.coerceIn(1, 8)
+        return freqs.count { it >= top * 0.8 }.coerceIn(1, 8)
     }
 
     fun memory(ctx: Context): ActivityManager.MemoryInfo {

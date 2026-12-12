@@ -40,8 +40,17 @@ class LocalLlmPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, EventChan
     /** Copies bundled models out of the APK. */
     private val io: ExecutorService = Executors.newSingleThreadExecutor { r -> Thread(r, "rabbit-llm-io") }
 
-    /** Every native call runs here, so llama.cpp is never used from two threads. */
-    private val infer: ExecutorService = Executors.newSingleThreadExecutor { r -> Thread(r, "rabbit-llm") }
+    /**
+     * Every native call runs here, so llama.cpp is never used from two threads. Raised priority:
+     * ggml's worker threads are created from this thread and inherit it, so the scheduler keeps
+     * them on fast cores instead of treating them as background work.
+     */
+    private val infer: ExecutorService = Executors.newSingleThreadExecutor { r ->
+        Thread({
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_FOREGROUND)
+            r.run()
+        }, "rabbit-llm")
+    }
 
     private val extractLocks = ConcurrentHashMap<String, Any>()
     @Volatile private var handle = 0L
