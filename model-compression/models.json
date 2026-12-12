@@ -1,0 +1,81 @@
+{
+  "_comment": "Compressed (quantized) models that can be bundled into the APK. bundle_models.py reads this. Fill in sha256 to pin a download; if it's empty the script records the hash of what it downloaded and the app verifies the copy against it on first run.",
+  "default": "qwen2.5-1.5b-instruct-q4km",
+  "editions": {
+    "lite": ["qwen2.5-0.5b-instruct-q4km"],
+    "standard": ["qwen2.5-1.5b-instruct-q4km"],
+    "plus": ["qwen2.5-1.5b-instruct-q4km", "qwen2.5-0.5b-instruct-q4km"],
+    "pro": ["llama-3.2-3b-instruct-q4km", "qwen2.5-0.5b-instruct-q4km"],
+    "all": ["qwen2.5-1.5b-instruct-q4km", "qwen2.5-0.5b-instruct-q4km", "llama-3.2-1b-instruct-q4km", "llama-3.2-3b-instruct-q4km"]
+  },
+  "models": [
+    {
+      "id": "qwen2.5-1.5b-instruct-q4km",
+      "name": "Qwen2.5 1.5B",
+      "description": "Best all-round on-device model. Good for 6 GB+ phones.",
+      "parameters": "1.5B",
+      "quantization": "Q4_K_M",
+      "file": "qwen2.5-1.5b-instruct-q4_k_m.gguf",
+      "url": "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf",
+      "sourceModel": "Qwen/Qwen2.5-1.5B-Instruct",
+      "approxSizeMb": 1120,
+      "originalSizeMb": 3090,
+      "contextLength": 4096,
+      "minRamGb": 4,
+      "license": "Apache-2.0",
+      "licenseUrl": "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct/blob/main/LICENSE",
+      "sha256": ""
+    },
+    {
+      "id": "qwen2.5-0.5b-instruct-q4km",
+      "name": "Qwen2.5 0.5B",
+      "description": "Smallest and fastest. Works on 3-4 GB phones; simpler answers.",
+      "parameters": "0.5B",
+      "quantization": "Q4_K_M",
+      "file": "qwen2.5-0.5b-instruct-q4_k_m.gguf",
+      "url": "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf",
+      "sourceModel": "Qwen/Qwen2.5-0.5B-Instruct",
+      "approxSizeMb": 400,
+      "originalSizeMb": 990,
+      "contextLength": 4096,
+      "minRamGb": 3,
+      "license": "Apache-2.0",
+      "licenseUrl": "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct/blob/main/LICENSE",
+      "sha256": ""
+    },
+    {
+      "id": "llama-3.2-1b-instruct-q4km",
+      "name": "Llama 3.2 1B",
+      "description": "Meta's 1B chat model. Good for 4 GB+ phones.",
+      "parameters": "1.2B",
+      "quantization": "Q4_K_M",
+      "file": "Llama-3.2-1B-Instruct-Q4_K_M.gguf",
+      "url": "https://huggingface.co/bartowski/Llama-3.2-1B-Instruct-GGUF/resolve/main/Llama-3.2-1B-Instruct-Q4_K_M.gguf",
+      "sourceModel": "meta-llama/Llama-3.2-1B-Instruct",
+      "approxSizeMb": 810,
+      "originalSizeMb": 2470,
+      "contextLength": 4096,
+      "minRamGb": 4,
+      "license": "Llama 3.2 Community License (show \"Built with Llama\")",
+      "licenseUrl": "https://huggingface.co/meta-llama/Llama-3.2-1B-Instruct/blob/main/LICENSE.txt",
+      "sha256": ""
+    },
+    {
+      "id": "llama-3.2-3b-instruct-q4km",
+      "name": "Llama 3.2 3B",
+      "description": "Most capable bundled model. Needs an 8 GB+ phone.",
+      "parameters": "3.2B",
+      "quantization": "Q4_K_M",
+      "file": "Llama-3.2-3B-Instruct-Q4_K_M.gguf",
+      "url": "https://huggingface.co/bartowski/Llama-3.2-3B-Instruct-GGUF/resolve/main/Llama-3.2-3B-Instruct-Q4_K_M.gguf",
+      "sourceModel": "meta-llama/Llama-3.2-3B-Instruct",
+      "approxSizeMb": 2020,
+      "originalSizeMb": 6430,
+      "contextLength": 4096,
+      "minRamGb": 8,
+      "license": "Llama 3.2 Community License (show \"Built with Llama\")",
+      "licenseUrl": "https://huggingface.co/meta-llama/Llama-3.2-3B-Instruct/blob/main/LICENSE.txt",
+      "sha256": ""
+    }
+  ]
+}

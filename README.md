@@ -3,10 +3,20 @@
 Self-learning AI agents powered by your own API keys. Users connect their AI providers, build agents, teach them with knowledge and feedback, fine-tune them, and call them from their own apps through an OpenAI-compatible API.
 
 ```
-app/       Flutter app (Android, iOS, desktop, web)
-backend/   Cloudflare Worker: Hono + Better Auth + Drizzle + Neon PostgreSQL (+ pgvector)
-cli/       `rabbit` CLI (Node 18+, zero dependencies)
+app/                Flutter app (Android, iOS, desktop, web)
+app/native/         llama.cpp pin + on-device engine tests
+model-compression/  compressed (GGUF) model catalog, bundling and quantization scripts
+backend/            Cloudflare Worker: Hono + Better Auth + Drizzle + Neon PostgreSQL (+ pgvector)
+cli/                `rabbit` CLI (Node 18+, zero dependencies)
+docs/OFFLINE_AI.md  how the on-device model works and how to build the APK with it
 ```
+
+## What's new in v6: offline AI built into the APK
+
+- **A compressed model ships inside the APK** (default: Qwen2.5 1.5B Instruct, Q4_K_M, ~1.1 GB, about 3.3× smaller than F16). Users get it on install, with no download afterwards. Build with `python3 model-compression/bundle_models.py [--edition lite|standard|plus|pro|all]`, then `flutter build apk --release --target-platform android-arm64`.
+- **Runs on the phone:** llama.cpp (C++/JNI) inside the app, on the CPU, with the fastest ARM kernels the phone supports (dotprod / i8mm / SVE). Weights are memory-mapped and the KV cache is Q8_0. Prompts are cached across turns. Thread count and context size depend on RAM, cores, battery and heat.
+- **Chat works without a network:** on-device is the default model, `/offline` works with no account, signed-in users stay signed in offline, and a cloud request that can't reach the server is answered on the phone instead.
+- Full details, editions, Play Store asset packs, licenses and what's been tested: [docs/OFFLINE_AI.md](docs/OFFLINE_AI.md).
 
 ## What's new in v5
 

@@ -5,3 +5,6 @@ build/
 .packages
 *.iml
 .idea/
+
+# On-device LLM: vendored llama.cpp (app/native/fetch_llama_cpp.sh)
+native/llama.cpp/

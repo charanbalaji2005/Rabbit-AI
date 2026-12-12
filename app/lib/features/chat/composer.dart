@@ -237,7 +237,16 @@ class _ComposerState extends ConsumerState<Composer> {
             ),
           ),
           Row(children: [
-            LiquidIconButton(icon: Icons.add_rounded, tooltip: 'Attach files', onPressed: widget.streaming || _files.length >= 10 ? null : _attach),
+            LiquidIconButton(
+              icon: Icons.add_rounded,
+              tooltip: 'Attach files',
+              onPressed: widget.streaming || _files.length >= 10
+                  ? null
+                  : (target?.isLocal ?? false)
+                      // Files are read on the server; the on-device model works with text only.
+                      ? () => showSnack(context, 'Attachments need a cloud model and a connection. Paste the text instead, or switch models.')
+                      : _attach,
+            ),
             // Expanded (not Flexible + Spacer) so the model name can use all the free space.
             Expanded(
               child: Align(
@@ -263,6 +272,7 @@ class _ComposerState extends ConsumerState<Composer> {
               ),
               ),
             ),
+            if (!(target?.isLocal ?? false))
             LiquidIconButton(
               icon: switch (_web) { null => Icons.travel_explore_rounded, true => Icons.public_rounded, false => Icons.public_off_rounded },
               tooltip: switch (_web) { null => 'Web search: automatic', true => 'Web search: on', false => 'Web search: off' },

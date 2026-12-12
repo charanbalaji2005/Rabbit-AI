@@ -6,6 +6,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 
 import 'config.dart';
+import 'demo_mode.dart';
 
 class ApiException implements Exception {
   ApiException(this.status, this.message, {this.code});
@@ -54,6 +55,8 @@ class ApiClient {
   /// Fires whenever the server rejects the session, so the app can sign out.
   Stream<void> get onUnauthorized => _unauthorized.stream;
 
+  Future<bool> get isDemo async => (await token()) == kDemoToken;
+
   Future<String?> token() async {
     if (!_tokenLoaded) {
       _token = await _tokens.read();
@@ -94,6 +97,10 @@ class ApiClient {
     Map<String, String>? query,
     Duration timeout = const Duration(seconds: 30),
   }) async {
+    if (await isDemo && !path.startsWith('/api/auth/')) {
+      final data = await DemoBackend.instance.handle(method, path, body: body, query: query);
+      return (data, const <String, String>{});
+    }
     final req = http.Request(method, uri(path, query))..headers.addAll(await _headers());
     if (body != null) req.body = jsonEncode(body);
     http.Response res;
@@ -118,6 +125,9 @@ class ApiClient {
 
   /// Multipart upload (knowledge files, resumes). [fields] are extra form fields.
   Future<dynamic> upload(String path, {required String fileName, required List<int> bytes, Map<String, String> fields = const {}}) async {
+    if (await isDemo) {
+      return DemoBackend.instance.upload(path, fileName: fileName, bytes: bytes, fields: fields);
+    }
     final t = await token();
     final req = http.MultipartRequest('POST', uri(path))
       ..headers.addAll({'Accept': 'application/json', if (t != null) 'Authorization': 'Bearer $t'})
@@ -142,6 +152,9 @@ class ApiClient {
     required http.Client client,
     void Function(double progress)? onProgress,
   }) async {
+    if (await isDemo) {
+      return DemoBackend.instance.upload(path, fileName: fileName, bytes: bytes, onProgress: onProgress);
+    }
     final t = await token();
     final form = http.MultipartRequest('POST', uri(path))..files.add(http.MultipartFile.fromBytes('file', bytes, filename: fileName));
     final body = form.finalize();
@@ -177,6 +190,9 @@ class ApiClient {
 
   /// Plain-text GET (e.g. JSONL dataset export).
   Future<String> getText(String path) async {
+    if (await isDemo) {
+      return (await DemoBackend.instance.handle('GET', path)).toString();
+    }
     final res = await _http.get(uri(path), headers: await _headers(accept: '*/*'));
     if (res.statusCode >= 400) _decode(res);
     return utf8.decode(res.bodyBytes);
@@ -207,6 +223,13 @@ class ApiClient {
   /// POSTs and yields server-sent events. Close [client] to cancel the stream.
   /// Note: on Flutter web, package:http buffers responses; use a fetch-based client there for live streaming.
   Stream<SseEvent> stream(String path, Object body, {required http.Client client}) async* {
+    if (await isDemo && path == '/v1/chat') {
+      yield* DemoBackend.instance.streamChat(
+        body is Map ? Map<String, dynamic>.from(body) : const <String, dynamic>{},
+        client: client,
+      );
+      return;
+    }
     final req = http.Request('POST', uri(path))
       ..headers.addAll(await _headers(accept: 'text/event-stream'))
       ..body = jsonEncode(body);

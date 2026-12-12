@@ -1,0 +1,6 @@
+Bundled model licenses
+======================
+
+Qwen2.5 1.5B (qwen2.5-1.5b-instruct-q4_k_m.gguf): Apache-2.0
+  https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct/blob/main/LICENSE
+  Source: Qwen/Qwen2.5-1.5B-Instruct

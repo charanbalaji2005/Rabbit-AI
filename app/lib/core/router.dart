@@ -18,6 +18,7 @@ import '../features/profile/memory_screen.dart';
 import '../features/resume/resume_screen.dart';
 import '../features/history/history_screen.dart';
 import '../features/keys/provider_keys_screen.dart';
+import '../features/local/offline_chat_screen.dart';
 import '../features/legal/legal_screen.dart';
 import '../features/profile/profile_screen.dart';
 import '../widgets/app_shell.dart';
@@ -35,7 +36,8 @@ CustomTransitionPage<void> _fade(GoRouterState state, Widget child) => CustomTra
       transitionsBuilder: liquidTransition,
     );
 
-const _public = {'/welcome', '/auth', '/verify', '/privacy', '/terms'};
+// '/offline' chats with the model bundled in the app: no account or network needed.
+const _public = {'/welcome', '/auth', '/verify', '/privacy', '/terms', '/offline'};
 
 /// Shared chats (`/s/<token>`) open without an account, from https links (App Links) or `rabbitai://open/s/<token>`.
 bool _isPublic(String loc) => _public.contains(loc) || loc.startsWith('/s/');
@@ -66,6 +68,8 @@ final routerProvider = Provider<GoRouter>((ref) {
     redirect: (context, state) {
       final auth = ref.read(authControllerProvider);
       final loc = state.matchedLocation;
+      // Offline chat must open even while the session can't be checked (no network).
+      if (loc == '/offline') return null;
       if (auth.isLoading || auth.hasError) {
         // Keep a cold-start deep link (e.g. a shared chat) instead of losing it to the splash screen.
         if (loc != '/splash' && loc.startsWith('/s/')) _pendingLocation = state.uri.toString();
@@ -91,6 +95,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/s/:token', pageBuilder: (_, s) => _fade(s, SharedChatScreen(token: s.pathParameters['token'] ?? ''))),
       GoRoute(path: '/privacy', pageBuilder: (_, s) => _fade(s, const LegalScreen(kind: LegalKind.privacy))),
       GoRoute(path: '/terms', pageBuilder: (_, s) => _fade(s, const LegalScreen(kind: LegalKind.terms))),
+      GoRoute(path: '/offline', pageBuilder: (_, s) => _fade(s, const OfflineChatScreen())),
       ShellRoute(
         builder: (context, state, child) => AppShell(location: state.uri.path, child: child),
         routes: [
@@ -141,7 +146,15 @@ class SplashScreen extends ConsumerWidget {
           if (auth.hasError) ...[
             Text(errorText(auth.error!), textAlign: TextAlign.center),
             const SizedBox(height: 12),
-            OutlinedButton(onPressed: () => ref.read(authControllerProvider.notifier).retry(), child: const Text('Try again')),
+            Wrap(spacing: 10, runSpacing: 10, alignment: WrapAlignment.center, children: [
+              OutlinedButton(onPressed: () => ref.read(authControllerProvider.notifier).retry(), child: const Text('Try again')),
+              // The model is bundled in the app, so chat still works without a connection.
+              FilledButton.icon(
+                onPressed: () => context.go('/offline'),
+                icon: const Icon(Icons.phone_android_rounded, size: 18),
+                label: const Text('Chat offline'),
+              ),
+            ]),
           ] else
             const RabbitLogo(size: 20),
         ]),

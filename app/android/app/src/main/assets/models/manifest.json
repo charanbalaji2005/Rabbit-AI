@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "default": "qwen2.5-1.5b-instruct-q4km",
+  "models": [
+    {
+      "id": "qwen2.5-1.5b-instruct-q4km",
+      "name": "Qwen2.5 1.5B",
+      "description": "Best all-round on-device model. Good for 6 GB+ phones.",
+      "parameters": "1.5B",
+      "quantization": "Q4_K_M",
+      "file": "qwen2.5-1.5b-instruct-q4_k_m.gguf",
+      "sourceModel": "Qwen/Qwen2.5-1.5B-Instruct",
+      "contextLength": 4096,
+      "minRamGb": 4,
+      "license": "Apache-2.0",
+      "licenseUrl": "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct/blob/main/LICENSE",
+      "sizeBytes": 1117320736,
+      "sha256": "6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e",
+      "default": true,
+      "originalSizeBytes": 3240099840
+    }
+  ]
+}

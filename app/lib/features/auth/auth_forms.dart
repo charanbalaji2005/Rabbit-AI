@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/demo_mode.dart';
 import '../../core/theme.dart';
 import '../../core/util.dart';
 import '../../widgets/common.dart';
@@ -206,9 +207,17 @@ class _LoginFormState extends ConsumerState<LoginForm> {
     }
   }
 
+  void _useDemo() {
+    if (_loading) return;
+    _email.text = kDemoEmail;
+    _password.text = kDemoPassword;
+    _submit();
+  }
+
   @override
   Widget build(BuildContext context) {
     final gap = SizedBox(height: widget.dense ? 10 : 14);
+    final nx = context.nx;
     return Form(
       key: _form,
       child: AutofillGroup(
@@ -244,6 +253,41 @@ class _LoginFormState extends ConsumerState<LoginForm> {
             ),
           ),
           LoadingButton(label: 'Log In', loading: _loading, onPressed: _submit, height: widget.dense ? 46 : 50),
+          SizedBox(height: widget.dense ? 10 : 12),
+          Container(
+            width: double.infinity,
+            padding: EdgeInsets.all(widget.dense ? 10 : 12),
+            decoration: BoxDecoration(
+              color: NxColors.indigo.withValues(alpha: 0.06),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: NxColors.indigo.withValues(alpha: 0.22)),
+            ),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Row(children: [
+                const Icon(Icons.bolt_rounded, size: 15, color: NxColors.indigo),
+                const SizedBox(width: 6),
+                Text('Demo credentials', style: TextStyle(fontSize: widget.dense ? 12 : 12.5, fontWeight: FontWeight.w700, color: nx.ink)),
+              ]),
+              const SizedBox(height: 4),
+              SelectableText(
+                'Email: $kDemoEmail\nPassword: $kDemoPassword',
+                style: TextStyle(fontSize: widget.dense ? 11.5 : 12, height: 1.35, color: nx.muted),
+              ),
+              const SizedBox(height: 8),
+              SizedBox(
+                height: widget.dense ? 34 : 38,
+                child: OutlinedButton(
+                  onPressed: _loading ? null : _useDemo,
+                  style: OutlinedButton.styleFrom(
+                    side: BorderSide(color: NxColors.indigo.withValues(alpha: 0.35)),
+                    foregroundColor: NxColors.indigo,
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                  ),
+                  child: Text('Use demo credentials', style: TextStyle(fontSize: widget.dense ? 12 : 13, fontWeight: FontWeight.w600)),
+                ),
+              ),
+            ]),
+          ),
           const OrDivider(),
           SocialAuthButtons(dense: widget.dense, onError: (m) => setState(() => _error = m)),
         ])),

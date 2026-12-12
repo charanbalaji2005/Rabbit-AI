@@ -5,6 +5,14 @@ on:
     branches: [ "main" ]
   pull_request:
     branches: [ "main" ]
+  # Actions → Flutter CI → Run workflow: builds an APK with the compressed model bundled inside.
+  workflow_dispatch:
+    inputs:
+      edition:
+        description: "Models to bundle (model-compression/models.json editions)"
+        type: choice
+        default: standard
+        options: [lite, standard, plus, pro, all]
 
 jobs:
   build:
@@ -29,3 +37,49 @@ jobs:
       - name: Run tests
         working-directory: app
         run: flutter test
+
+  # The on-device inference engine (C++/llama.cpp), tested on a tiny generated model.
+  native-engine:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch pinned llama.cpp
+        run: bash app/native/fetch_llama_cpp.sh
+      - name: Build engine
+        run: |
+          cmake -S app/native/test -B build/native-test -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/native-test -j --target engine_test rabbit_llm
+      - name: Make a tiny test model
+        run: |
+          pip install numpy
+          python3 app/native/test/make_tiny_model.py --llama-cpp app/native/llama.cpp --out build/tiny.gguf
+      - name: Run engine tests
+        run: build/native-test/engine_test build/tiny.gguf
+
+  # Release APK for arm64 phones. On manual runs the chosen models are bundled inside it.
+  android-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+      - name: Fetch pinned llama.cpp
+        run: bash app/native/fetch_llama_cpp.sh
+      - name: Bundle compressed models
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: python3 model-compression/bundle_models.py --edition ${{ inputs.edition }}
+      - name: Build APK
+        working-directory: app
+        run: flutter build apk --release --target-platform android-arm64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rabbit-ai-${{ inputs.edition || 'no-model' }}-apk
+          path: app/build/app/outputs/flutter-apk/app-release.apk

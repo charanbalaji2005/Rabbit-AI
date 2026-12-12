@@ -9,9 +9,11 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_web_auth_2/flutter_web_auth_2.dart';
 import 'package:google_sign_in/google_sign_in.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/api_client.dart';
 import '../../core/config.dart';
+import '../../core/demo_mode.dart';
 
 @immutable
 class AuthUser {
@@ -27,6 +29,8 @@ class AuthUser {
         email: j['email'] as String,
         image: j['image'] as String?,
       );
+
+  Map<String, dynamic> toJson() => {'id': id, 'name': name, 'email': email, 'image': image};
 
   String get displayName => name.trim().isEmpty ? email.split('@').first : name.trim();
   String get firstName => displayName.split(RegExp(r'\s+')).first;
@@ -56,16 +60,56 @@ class AuthRepository {
         serverClientId: kIsWeb || AppConfig.googleServerClientId.isEmpty ? null : AppConfig.googleServerClientId,
       );
 
+  static const _cachedUserKey = 'cached_user_v1';
+
+  /// The last signed-in user, so the app (and its on-device model) opens without a network.
+  /// The server still checks the session on every request; a 401 signs the user out.
+  Future<void> _cacheUser(AuthUser? u) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (u == null) {
+      await prefs.remove(_cachedUserKey);
+    } else {
+      await prefs.setString(_cachedUserKey, jsonEncode(u.toJson()));
+    }
+  }
+
+  Future<AuthUser?> _cachedUser() async {
+    final raw = (await SharedPreferences.getInstance()).getString(_cachedUserKey);
+    if (raw == null) return null;
+    try {
+      return AuthUser.fromJson(Map<String, dynamic>.from(jsonDecode(raw) as Map));
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<AuthUser?> restore() async {
-    if (await _api.token() == null) return null;
+    final t = await _api.token();
+    if (t == null) return null;
+    if (t == kDemoToken) {
+      final user = AuthUser.fromJson(DemoBackend.instance.userMap);
+      await _cacheUser(user);
+      return user;
+    }
     try {
       final data = await _api.get('/api/auth/get-session');
-      if (data is Map && data['user'] is Map) return AuthUser.fromJson(Map<String, dynamic>.from(data['user'] as Map));
+      if (data is Map && data['user'] is Map) {
+        final user = AuthUser.fromJson(Map<String, dynamic>.from(data['user'] as Map));
+        await _cacheUser(user);
+        return user;
+      }
       await _api.setToken(null);
+      await _cacheUser(null);
       return null;
     } on ApiException catch (e) {
-      if (e.isNetwork) rethrow;
+      if (e.isNetwork) {
+        // Offline: keep the user signed in with the cached profile.
+        final cached = await _cachedUser();
+        if (cached != null) return cached;
+        rethrow;
+      }
       await _api.setToken(null);
+      await _cacheUser(null);
       return null;
     }
   }
@@ -74,13 +118,24 @@ class AuthRepository {
     final token = headers['set-auth-token'] ?? (data is Map ? data['token'] as String? : null);
     if (token == null) throw ApiException(500, 'Sign-in worked, but no session came back. Try again.');
     await _api.setToken(token);
-    if (data is Map && data['user'] is Map) return AuthUser.fromJson(Map<String, dynamic>.from(data['user'] as Map));
+    if (data is Map && data['user'] is Map) {
+      final user = AuthUser.fromJson(Map<String, dynamic>.from(data['user'] as Map));
+      await _cacheUser(user);
+      return user;
+    }
     final user = await restore();
     if (user == null) throw ApiException(500, 'Couldn’t load your account. Try again.');
     return user;
   }
 
   Future<AuthUser> signInWithEmail(String email, String password) async {
+    if (isDemoCredentials(email, password)) {
+      DemoBackend.instance.reset();
+      await _api.setToken(kDemoToken);
+      final user = AuthUser.fromJson(DemoBackend.instance.userMap);
+      await _cacheUser(user);
+      return user;
+    }
     try {
       final (data, headers) = await _api.requestWithHeaders('POST', '/api/auth/sign-in/email',
           body: {'email': email.trim(), 'password': password});
@@ -180,18 +235,29 @@ class AuthRepository {
   }
 
   Future<void> signOut() async {
-    try {
-      await _api.post('/api/auth/sign-out');
-    } catch (_) {/* local sign-out still proceeds */}
+    final demo = await _api.isDemo;
+    if (demo) {
+      DemoBackend.instance.reset();
+    } else {
+      try {
+        await _api.post('/api/auth/sign-out');
+      } catch (_) {/* local sign-out still proceeds */}
+    }
     await _api.setToken(null);
+    await _cacheUser(null);
     try {
       await _google.signOut();
     } catch (_) {}
   }
 
   Future<void> deleteAccount() async {
-    await _api.delete('/v1/account');
+    if (await _api.isDemo) {
+      DemoBackend.instance.reset();
+    } else {
+      await _api.delete('/v1/account');
+    }
     await _api.setToken(null);
+    await _cacheUser(null);
   }
 }
 
@@ -206,6 +272,7 @@ class AuthController extends AsyncNotifier<AuthUser?> {
     _sub ??= ref.read(apiProvider).onUnauthorized.listen((_) async {
       if (state.valueOrNull != null) {
         await ref.read(apiProvider).setToken(null);
+        await (await SharedPreferences.getInstance()).remove(AuthRepository._cachedUserKey);
         state = const AsyncData(null);
       }
     });

@@ -6,18 +6,20 @@ import '../../core/theme.dart';
 import '../../core/util.dart';
 import '../../widgets/dot_face.dart';
 import '../agents/agents_repository.dart';
+import '../local/local_llm.dart';
 import 'chat_controller.dart';
 
-Future<ChatTarget?> showTargetPicker(BuildContext context, {ChatTarget? current}) => showModalBottomSheet<ChatTarget>(
+Future<ChatTarget?> showTargetPicker(BuildContext context, {ChatTarget? current, bool offlineOnly = false}) => showModalBottomSheet<ChatTarget>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      builder: (_) => _TargetPicker(current: current),
+      builder: (_) => _TargetPicker(current: current, offlineOnly: offlineOnly),
     );
 
 class _TargetPicker extends ConsumerStatefulWidget {
-  const _TargetPicker({this.current});
+  const _TargetPicker({this.current, this.offlineOnly = false});
   final ChatTarget? current;
+  final bool offlineOnly;
   @override
   ConsumerState<_TargetPicker> createState() => _TargetPickerState();
 }
@@ -28,10 +30,17 @@ class _TargetPickerState extends ConsumerState<_TargetPicker> {
   bool _match(String s) => _q.isEmpty || s.toLowerCase().contains(_q.toLowerCase());
 
   @override
+  void initState() {
+    super.initState();
+    LocalLlm.instance.refresh();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final nx = context.nx;
-    final agents = ref.watch(agentsListProvider);
-    final catalog = ref.watch(catalogProvider);
+    final local = ref.watch(localLlmProvider);
+    final agents = widget.offlineOnly ? const AsyncValue<List<Agent>>.data([]) : ref.watch(agentsListProvider);
+    final catalog = widget.offlineOnly ? null : ref.watch(catalogProvider);
     return DraggableScrollableSheet(
       expand: false,
       initialChildSize: 0.75,
@@ -52,7 +61,8 @@ class _TargetPickerState extends ConsumerState<_TargetPicker> {
         ),
         Expanded(
           child: ListView(controller: scroll, padding: const EdgeInsets.fromLTRB(12, 0, 12, 24), children: [
-            _header(context, 'Your agents', 'They remember, use your knowledge and learn from feedback.'),
+            ..._onDevice(context, local),
+            if (!widget.offlineOnly) _header(context, 'Your agents', 'They remember, use your knowledge and learn from feedback.'),
             ...agents.when(
               loading: () => [const Padding(padding: EdgeInsets.all(16), child: Center(child: CircularProgressIndicator()))],
               error: (e, _) => [ListTile(title: Text(errorText(e)))],
@@ -67,6 +77,7 @@ class _TargetPickerState extends ConsumerState<_TargetPicker> {
                     subtitle: Text('${a.model} · ${a.memoryCount} memories', maxLines: 1, overflow: TextOverflow.ellipsis),
                     onTap: () => Navigator.pop(context, ChatTarget.agent(a)),
                   ),
+                if (!widget.offlineOnly)
                 ListTile(
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                   leading: CircleAvatar(backgroundColor: nx.raised, child: Icon(Icons.add_rounded, color: nx.ink)),
@@ -78,8 +89,9 @@ class _TargetPickerState extends ConsumerState<_TargetPicker> {
                 ),
               ],
             ),
+            if (catalog != null) ...[
             const SizedBox(height: 8),
-            _header(context, 'Models', 'Chat directly with a model. Nothing is learned.'),
+            _header(context, 'Cloud models', 'Need a connection. Chat directly with a model; nothing is learned.'),
             ...catalog.when(
               loading: () => [const SizedBox.shrink()],
               error: (e, _) => [ListTile(title: Text(errorText(e)))],
@@ -126,11 +138,115 @@ class _TargetPickerState extends ConsumerState<_TargetPicker> {
                   ],
               ],
             ),
+            ],
           ]),
         ),
       ]),
     );
   }
+
+  /// Compressed models bundled in the APK. They run on the phone's CPU with no network.
+  List<Widget> _onDevice(BuildContext context, LocalLlm local) {
+    if (!local.platformSupported) return const [];
+    final nx = context.nx;
+    final st = local.status;
+    if (st == null) return [_header(context, 'On this phone', 'Checking the on-device model…')];
+    final models = st.usable.where((m) => _match(m.name) || _match('offline on-device phone')).toList();
+    final stats = local.lastStats;
+    final ramGb = st.totalRamBytes / (1 << 30);
+    return [
+      _header(
+        context,
+        'On this phone',
+        st.supported
+            ? 'Works offline. Built into the app, runs on your phone’s CPU and RAM. Nothing leaves your device.'
+            : (st.unsupportedReason ?? 'On-device AI isn’t supported on this phone.'),
+      ),
+      if (st.supported && st.usable.isEmpty)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+          child: Text('No model is bundled in this build.', style: TextStyle(color: nx.danger, fontSize: 13)),
+        ),
+      for (final m in models)
+        ListTile(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          selected: widget.current?.isLocal == true && widget.current?.model == m.id,
+          selectedTileColor: nx.raised,
+          leading: CircleAvatar(
+            backgroundColor: nx.raised,
+            child: local.loadingId == m.id || local.preparingId == m.id
+                ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                : Icon(Icons.phone_android_rounded, color: m.loaded ? NxColors.accentLavender : nx.ink),
+          ),
+          title: Text(m.name),
+          subtitle: Text(
+            [
+              m.subtitle,
+              if (local.preparingId == m.id && local.prepareProgress != null) 'unpacking ${(local.prepareProgress! * 100).round()}%'
+              else if (local.loadingId == m.id) 'loading'
+              else if (m.loaded) 'ready',
+              if (m.minRamGb > 0 && ramGb > 0 && ramGb + 0.5 < m.minRamGb) 'may be slow: needs ~${m.minRamGb} GB RAM',
+              if (m.description.isNotEmpty) m.description,
+            ].join(' · '),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
+          trailing: _OfflineChip(color: NxColors.accentLavender),
+          onTap: () {
+            LocalLlm.instance.setPreferred(m.id);
+            Navigator.pop(context, ChatTarget.local(m));
+          },
+        ),
+      if (st.supported && st.usable.isNotEmpty)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 2, 8, 6),
+          child: Row(children: [
+            Expanded(
+              child: Text(
+                stats == null
+                    ? 'Speed is measured on your phone after the first reply.'
+                    : 'Last reply: ${stats.tokensPerSecond.toStringAsFixed(1)} tokens/s · ${stats.genTokens} tokens',
+                style: TextStyle(color: nx.muted, fontSize: 12.5),
+              ),
+            ),
+            FutureBuilder<String>(
+              future: LocalLlm.instance.profile(),
+              builder: (context, snap) => PopupMenuButton<String>(
+                tooltip: 'Performance',
+                initialValue: snap.data,
+                onSelected: (p) async {
+                  await LocalLlm.instance.setProfile(p);
+                  if (mounted) setState(() {});
+                },
+                itemBuilder: (_) => const [
+                  PopupMenuItem(value: 'adaptive', child: Text('Adaptive (battery, heat aware)')),
+                  PopupMenuItem(value: 'eco', child: Text('Eco: least battery')),
+                  PopupMenuItem(value: 'balanced', child: Text('Balanced')),
+                  PopupMenuItem(value: 'performance', child: Text('Performance: fastest')),
+                ],
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    Icon(Icons.speed_rounded, size: 16, color: nx.muted),
+                    const SizedBox(width: 4),
+                    Text(_profileLabel(snap.data ?? 'adaptive'), style: TextStyle(color: nx.muted, fontSize: 12.5, fontWeight: FontWeight.w600)),
+                    Icon(Icons.arrow_drop_down_rounded, size: 18, color: nx.muted),
+                  ]),
+                ),
+              ),
+            ),
+          ]),
+        ),
+      const SizedBox(height: 6),
+    ];
+  }
+
+  static String _profileLabel(String p) => switch (p) {
+        'eco' => 'Eco',
+        'balanced' => 'Balanced',
+        'performance' => 'Performance',
+        _ => 'Adaptive',
+      };
 
   Widget _header(BuildContext context, String title, String sub) => Padding(
         padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
@@ -138,5 +254,16 @@ class _TargetPickerState extends ConsumerState<_TargetPicker> {
           Text(title, style: context.text.titleMedium),
           Text(sub, style: TextStyle(color: context.nx.muted, fontSize: 13)),
         ]),
+      );
+}
+
+class _OfflineChip extends StatelessWidget {
+  const _OfflineChip({required this.color});
+  final Color color;
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+        decoration: BoxDecoration(color: color.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(999)),
+        child: Text('Offline', style: TextStyle(color: color, fontSize: 11.5, fontWeight: FontWeight.w700)),
       );
 }

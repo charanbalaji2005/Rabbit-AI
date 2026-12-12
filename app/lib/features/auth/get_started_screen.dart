@@ -189,6 +189,15 @@ class _GetStartedScreenState extends ConsumerState<GetStartedScreen> {
                       ]),
                       const SizedBox(height: 14),
                       GlowCta(onPressed: _next, label: _last ? 'Get started' : 'Continue', height: 58),
+                      const SizedBox(height: 6),
+                      // The compressed model ships inside the app, so chat works with no account and no network.
+                      Center(
+                        child: HoverLink(
+                          'Chat offline on this phone (no account needed)',
+                          onTap: () => context.go('/offline'),
+                          style: TextStyle(color: context.nx.muted, fontSize: 13.5, fontWeight: FontWeight.w600),
+                        ),
+                      ),
                       const SizedBox(height: 8),
                       SizedBox(
                         height: 30,

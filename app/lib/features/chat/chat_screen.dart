@@ -9,6 +9,7 @@ import '../../widgets/common.dart';
 import '../../widgets/dot_face.dart';
 import '../agents/agents_repository.dart';
 import '../auth/auth_repository.dart';
+import '../local/local_llm.dart';
 import 'chat_controller.dart';
 import 'composer.dart';
 import 'message_view.dart';
@@ -18,9 +19,12 @@ import '../../widgets/glass.dart';
 import 'chat_lock.dart';
 
 class ChatScreen extends ConsumerStatefulWidget {
-  const ChatScreen({super.key, this.conversationId, this.agentId});
+  const ChatScreen({super.key, this.conversationId, this.agentId, this.offlineOnly = false});
   final String? conversationId;
   final String? agentId;
+
+  /// Only the on-device models (no account or network needed), e.g. the /offline route.
+  final bool offlineOnly;
   @override
   ConsumerState<ChatScreen> createState() => _ChatScreenState();
 }
@@ -36,6 +40,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   bool _cinematicDone = false;
   int _cinematic = 0;
   bool _showJump = false;
+
+  /// Why on-device chat can't start (offline-only mode), e.g. no model bundled in this build.
+  String? _offlineProblem;
 
   /// Finished messages don't change while a reply streams, so their widgets are reused
   /// instead of re-parsing their Markdown on every streamed token.
@@ -63,6 +70,19 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       _jumpToBottom();
       return;
     }
+    final llm = LocalLlm.instance;
+    if (widget.offlineOnly) {
+      final m = await llm.preferredModel();
+      if (!mounted) return;
+      if (m != null) {
+        _chat.setTarget(ChatTarget.local(m), remember: false);
+        _warm(m.id);
+      } else {
+        setState(() => _offlineProblem = llm.status?.unsupportedReason ??
+            'This build doesn’t include an on-device model. Rebuild it with model-compression/bundle_models.py.');
+      }
+      return;
+    }
     final repo = ref.read(agentsRepositoryProvider);
     try {
       if (widget.agentId != null) {
@@ -70,8 +90,24 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         return;
       }
       final last = await ChatTarget.loadLast();
-      if (last != null) {
+      if (last != null && !last.isLocal) {
         _chat.setTarget(last);
+        return;
+      }
+      if (last != null) {
+        final m = (await llm.refresh()).usable.where((x) => x.id == last.model).firstOrNull;
+        if (m != null) {
+          _chat.setTarget(ChatTarget.local(m));
+          _warm(m.id);
+          return;
+        }
+      }
+      // Default AI: the compressed model bundled in the app. It runs on the phone, so chat
+      // works the moment the app opens, with or without a connection.
+      final local = await llm.preferredModel();
+      if (local != null) {
+        _chat.setTarget(ChatTarget.local(local), remember: false);
+        _warm(local.id);
         return;
       }
       // Default AI: the free Groq tier (the server lists its preferred Groq model first).
@@ -89,6 +125,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       final model = cat.models.where((m) => m.available).firstOrNull;
       if (model != null) _chat.setTarget(ChatTarget.model(model), remember: false);
     } catch (_) {/* user picks manually */}
+  }
+
+  /// Loads the on-device model in the background so the first reply starts quickly.
+  void _warm(String id) {
+    LocalLlm.instance.ensureLoaded(id).then((_) {}, onError: (_) {/* shown when the user sends */});
   }
 
   void _onChat() {
@@ -128,8 +169,15 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       showSnack(context, 'Start a new chat to switch agent or model.');
       return;
     }
-    final t = await showTargetPicker(context, current: _chat.target);
-    if (t != null) _chat.setTarget(t);
+    final t = await showTargetPicker(context, current: _chat.target, offlineOnly: widget.offlineOnly);
+    if (t == null) return;
+    _chat.setTarget(t, remember: !widget.offlineOnly);
+    if (t.isLocal) {
+      _warm(t.model);
+    } else if (LocalLlm.instance.status?.loadedId != null) {
+      // Cloud model chosen: give the on-device model's RAM back (it reloads if the network drops).
+      LocalLlm.instance.unload().then((_) {}, onError: (_) {});
+    }
   }
 
   void _send(String text, List<MsgFile> files, [bool? webSearch]) {
@@ -219,7 +267,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   }
 
   Widget _messageView(ChatMsg m, DotPalette palette, AvatarStyle style) {
-    final sig = '${m.id}|${m.status}|${m.feedback}|${m.content.length}|${m.error}|${palette.hashCode}|${style.name}|${_chat.target?.isAgent}';
+    final sig = '${m.id}|${m.status}|${m.feedback}|${m.content.length}|${m.error}|${m.progress}|${palette.hashCode}|${style.name}|${_chat.target?.isAgent}';
     final hit = _msgCache[m];
     if (hit != null && hit.$1 == sig) return hit.$2;
     final w = MessageView(
@@ -241,6 +289,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     final user = ref.watch(authControllerProvider).valueOrNull;
     final palette = DotPalette.of(_chat.target?.agentColor);
     final style = AvatarStyle.of(_chat.target?.avatarStyle);
+    if (_offlineProblem != null) {
+      return EmptyState(title: 'On-device AI isn’t available', message: _offlineProblem!);
+    }
     if (_chat.loading) return const Center(child: ShimmerBars(lines: 4));
     if (_chat.loadError != null) return ErrorView(message: _chat.loadError!, onRetry: _chat.load);
     if (_chat.lockedOut) {
@@ -285,23 +336,25 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
               palette: palette,
               style: style,
               incognito: _chat.incognito,
-              onIncognito: (v) => setState(() => _chat.incognito = v),
+              onIncognito: _chat.isLocal ? null : (v) => setState(() => _chat.incognito = v),
               onSuggestion: (s) => _chat.target == null ? _pickTarget() : _send(s, const []),
             )
           : Stack(key: const ValueKey('chat'), children: [
               Column(children: [
-                if (_chat.incognito || _chat.conversationId != null)
+                if (_chat.incognito || _chat.isLocal || _chat.conversationId != null)
                   PageBody(
                     maxWidth: 800,
                     child: Padding(
                       padding: const EdgeInsets.only(top: 6),
                       child: Row(children: [
-                        if (_chat.incognito)
+                        if (_chat.isLocal)
+                          const _Badge(icon: Icons.phone_android_rounded, label: 'On this phone · works offline · not saved')
+                        else if (_chat.incognito)
                           const _Badge(icon: Icons.visibility_off_rounded, label: 'Incognito · not saved')
                         else if (_chat.locked)
                           const _Badge(icon: Icons.lock_rounded, label: 'Locked chat'),
                         const Spacer(),
-                        if (!_chat.incognito && _chat.conversationId != null)
+                        if (!_chat.incognito && !_chat.isLocal && _chat.conversationId != null)
                           LiquidIconButton(
                             icon: _chat.locked ? Icons.lock_rounded : Icons.lock_open_rounded,
                             tooltip: _chat.locked ? 'Unlock chat' : 'Lock chat',
@@ -450,8 +503,10 @@ class _Welcome extends StatelessWidget {
                 child: Row(children: [
                   if (firstName.isNotEmpty) GradientText('Hi, $firstName', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
                   const Spacer(),
+                  // On-device chats are never saved, so there's nothing for incognito to change.
+                  if (onIncognito != null)
                   LiquidPressable(
-                    onTap: onIncognito == null ? null : () => onIncognito!(!incognito),
+                    onTap: () => onIncognito!(!incognito),
                     radius: 999,
                     child: AnimatedContainer(
                       duration: const Duration(milliseconds: 300),
@@ -488,7 +543,9 @@ class _Welcome extends StatelessWidget {
                 child: Text(
                   incognito
                       ? 'Not saved to History, and your agent won’t learn from it.'
-                      : target?.isAgent == true
+                      : target?.isLocal == true
+                          ? 'Runs on this phone with ${target!.label.replaceAll(' · On-device', '')}. No internet needed, and nothing leaves your device.'
+                          : target?.isAgent == true
                           ? 'Ask anything, explore ideas, or put ${target!.agentName} to work.'
                           : 'Ask anything, explore ideas, or put your agents to work.',
                   style: TextStyle(color: nx.muted, fontSize: 16),

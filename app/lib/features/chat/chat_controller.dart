@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
@@ -8,6 +9,7 @@ import '../../core/api_client.dart';
 import '../../core/util.dart';
 import '../../widgets/dot_face.dart';
 import '../agents/agents_repository.dart';
+import '../local/local_llm.dart';
 
 /// Either an agent (which brings its own model) or a raw provider/model.
 class ChatTarget {
@@ -19,6 +21,11 @@ class ChatTarget {
   factory ChatTarget.agent(Agent a) =>
       ChatTarget(agentId: a.id, agentName: a.name, agentColor: a.color, avatarStyle: a.avatarStyle, provider: a.provider, model: a.model, label: a.name);
   factory ChatTarget.model(CatalogModel m) => ChatTarget(provider: m.provider, model: m.id, label: m.name);
+
+  /// A compressed model bundled in the APK, run on the phone with no network.
+  factory ChatTarget.local(LocalModel m) => ChatTarget(provider: kLocalProvider, model: m.id, label: '${m.name} · On-device');
+
+  bool get isLocal => provider == kLocalProvider;
 
   Map<String, dynamic> toJson() =>
       {'agentId': agentId, 'agentName': agentName, 'agentColor': agentColor, 'avatarStyle': avatarStyle, 'provider': provider, 'model': model, 'label': label};
@@ -136,6 +143,9 @@ class ChatMsg {
   String? error;
   MsgSources? sources;
   ToolUse? tool;
+
+  /// Replaces "Thinking" while the on-device model is being set up ("Loading the on-device model…").
+  String? progress;
   final DateTime createdAt;
   List<MsgFile> files;
 
@@ -182,7 +192,12 @@ class ChatController extends ChangeNotifier {
   bool _stopRequested = false;
   bool _disposed = false;
 
-  bool get isStreaming => _client != null;
+  bool _localRunning = false;
+
+  bool get isStreaming => _client != null || _localRunning;
+
+  /// On-device chats live only in this screen: they aren't sent to the server or saved to History.
+  bool get isLocal => target?.isLocal ?? false;
 
   FaceMood get mood {
     if (messages.isEmpty) return FaceMood.idle;
@@ -255,6 +270,16 @@ class ChatController extends ChangeNotifier {
   Future<void> send(String text, {String? attachmentName, String? attachmentText, bool? webSearch, List<MsgFile> files = const []}) async {
     final t = target;
     if (t == null || isStreaming || text.trim().isEmpty) return;
+    if (t.isLocal) {
+      final userMsg = ChatMsg(role: 'user', content: text.trim());
+      final reply = ChatMsg(role: 'assistant', status: 'thinking', model: t.label.replaceAll(' · On-device', ''));
+      messages
+        ..add(userMsg)
+        ..add(reply);
+      _stopRequested = false;
+      await _runLocal(t.model, reply);
+      return;
+    }
     final shown = attachmentName == null ? text.trim() : '${text.trim()}\n\n<attachment name="$attachmentName">\n</attachment>';
     final history = incognito
         ? messages.where((m) => m.status == 'complete' && m.content.trim().isNotEmpty).toList().reversed.take(20).toList().reversed
@@ -320,6 +345,8 @@ class ChatController extends ChangeNotifier {
     } catch (e) {
       if (_stopRequested) {
         reply.status = 'stopped';
+      } else if (reply.content.isEmpty && _isConnectionError(e) && await _offlineFallback(reply)) {
+        return; // answered on the phone instead
       } else {
         reply.status = 'error';
         reply.error = errorText(e);
@@ -331,9 +358,114 @@ class ChatController extends ChangeNotifier {
     }
   }
 
+  static bool _isConnectionError(Object e) => (e is ApiException && e.isNetwork) || e is http.ClientException;
+
+  /// The cloud model couldn't be reached: answer with the bundled on-device model instead.
+  Future<bool> _offlineFallback(ChatMsg reply) async {
+    final llm = LocalLlm.instance;
+    if (!llm.platformSupported) return false;
+    LocalModel? model;
+    try {
+      model = await llm.preferredModel();
+    } catch (_) {
+      return false;
+    }
+    if (model == null) return false;
+    _client?.close();
+    _client = null;
+    reply
+      ..status = 'thinking'
+      ..error = null
+      ..model = '${model.name} · offline';
+    _notify();
+    await _runLocal(model.id, reply, fallback: true);
+    return true;
+  }
+
+  static String _localSystemPrompt() {
+    final now = DateTime.now();
+    final date = '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+    return 'You are Rabbit AI, a helpful assistant running entirely on the user\'s phone, offline. Today is $date. '
+        'Answer clearly and concisely, and use Markdown (lists, code blocks) when it helps. '
+        'You cannot browse the web, open files or see images, and you don\'t know about events after your training data; '
+        'say so briefly when it matters instead of guessing.';
+  }
+
+  /// Streams a reply from the on-device model into [reply], using this chat's history as context.
+  Future<void> _runLocal(String modelId, ChatMsg reply, {bool fallback = false}) async {
+    final llm = LocalLlm.instance;
+    final history = <Map<String, String>>[];
+    for (final m in messages) {
+      if (identical(m, reply)) break;
+      final ok = m.isUser || m.status == 'complete' || m.status == 'stopped';
+      final text = m.content.replaceAll(RegExp(r'\n\n<attachment[\s\S]*</attachment>$'), '').trim();
+      if (!ok || text.isEmpty) continue;
+      history.add({'role': m.isUser ? 'user' : 'assistant', 'content': text});
+    }
+    // The engine also trims to the context window; this keeps prompts small and fast.
+    final recent = history.length > 24 ? history.sublist(history.length - 24) : history;
+
+    _localRunning = true;
+    void onLlmChange() {
+      if (reply.status != 'thinking') return;
+      final p = llm.prepareProgress;
+      reply.progress = llm.preparingId == modelId
+          ? 'Unpacking the on-device model${p == null ? '' : '… ${(p * 100).round()}%'}'
+          : llm.loadingId == modelId
+              ? 'Loading the on-device model'
+              : (fallback ? 'No connection, answering on this phone' : null);
+      _notify();
+    }
+
+    llm.addListener(onLlmChange);
+    onLlmChange();
+    StreamSubscription<String>? sub;
+    try {
+      final gen = llm.generate(modelId: modelId, messages: [
+        {'role': 'system', 'content': _localSystemPrompt()},
+        ...recent,
+      ]);
+      sub = gen.text.listen((piece) {
+        if (piece.isEmpty) return;
+        reply
+          ..status = 'streaming'
+          ..progress = null
+          ..content += piece;
+        _notify();
+      });
+      // [done] completes after the text stream has delivered every piece and closed.
+      final stats = await gen.done;
+      reply.progress = null;
+      if (stats.stopReason == 'cancelled' || _stopRequested) {
+        reply.status = 'stopped';
+      } else if (reply.content.trim().isEmpty) {
+        reply
+          ..status = 'error'
+          ..error = 'The on-device model returned an empty answer. Try rephrasing.';
+      } else {
+        reply.status = 'complete';
+      }
+    } catch (e) {
+      reply.progress = null;
+      if (_stopRequested) {
+        reply.status = 'stopped';
+      } else {
+        reply
+          ..status = 'error'
+          ..error = e is LocalLlmException ? e.message : errorText(e);
+      }
+    } finally {
+      llm.removeListener(onLlmChange);
+      await sub?.cancel();
+      _localRunning = false;
+      _notify();
+    }
+  }
+
   void stop() {
     _stopRequested = true;
     _client?.close();
+    if (_localRunning) LocalLlm.instance.cancel();
   }
 
   /// Re-sends the user message that preceded a failed reply.
@@ -367,6 +499,7 @@ class ChatController extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _client?.close();
+    if (_localRunning) LocalLlm.instance.cancel();
     super.dispose();
   }
 }

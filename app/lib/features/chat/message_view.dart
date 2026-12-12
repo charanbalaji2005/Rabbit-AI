@@ -107,7 +107,7 @@ class MessageView extends StatelessWidget {
           if (msg.sources?.repoQuery != null) RepoResultsCard(sources: msg.sources!),
           if (msg.sources != null && !msg.sources!.isEmpty) _SourcesRow(sources: msg.sources!),
           if (msg.status == 'thinking')
-            Padding(padding: const EdgeInsets.only(top: 9), child: _ThinkingLabel(searching: msg.sources?.web.isNotEmpty ?? false))
+            Padding(padding: const EdgeInsets.only(top: 9), child: _ThinkingLabel(searching: msg.sources?.web.isNotEmpty ?? false, label: msg.progress))
           else if (msg.content.isNotEmpty)
             StreamingReveal(active: msg.status == 'streaming', child: ResponseView(content: msg.content, streaming: msg.status == 'streaming')),
           if (msg.status == 'error')
@@ -359,8 +359,11 @@ class _ShareCardState extends State<_ShareCard> {
 }
 
 class _ThinkingLabel extends StatefulWidget {
-  const _ThinkingLabel({this.searching = false});
+  const _ThinkingLabel({this.searching = false, this.label});
   final bool searching;
+
+  /// Overrides the default text, e.g. "Setting up the on-device model… 42%".
+  final String? label;
   @override
   State<_ThinkingLabel> createState() => _ThinkingLabelState();
 }
@@ -386,7 +389,7 @@ class _ThinkingLabelState extends State<_ThinkingLabel> with SingleTickerProvide
           end: Alignment(-1 + 3 * _c.value, 0),
           colors: [nx.faint, nx.ink, nx.faint],
         ).createShader(r),
-        child: Text(widget.searching ? 'Reading sources' : 'Thinking', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
+        child: Text(widget.label ?? (widget.searching ? 'Reading sources' : 'Thinking'), style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
       ),
     );
   }
