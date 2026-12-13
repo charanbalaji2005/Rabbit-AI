@@ -1,0 +1,19 @@
+Bundled image, voice and memory models
+======================================
+
+SDXS-512 DreamShaper (image/): CreativeML OpenRAIL++-M (IDKiro/sdxs-512-dreamshaper,
+  single-file checkpoint akleine/sdxs-512), distilled from Stable Diffusion 1.5
+  https://huggingface.co/IDKiro/sdxs-512-dreamshaper
+  Converted to GGUF with stable-diffusion.cpp (MIT). The license's use restrictions apply.
+
+Whisper Tiny (voice/asr/): MIT, OpenAI
+  https://github.com/openai/whisper/blob/main/LICENSE
+  ONNX export from sherpa-onnx (Apache-2.0).
+
+Piper voice en_US lessac medium (voice/tts/): Piper (MIT); voice trained on the Lessac
+  Blizzard 2013 dataset, see voice/tts/MODEL_CARD and
+  https://www.cstr.ed.ac.uk/projects/blizzard/2013/lessac_blizzard2013/license.html
+  espeak-ng-data: GPL-3.0, https://github.com/espeak-ng/espeak-ng
+
+all-MiniLM-L6-v2 (embed/): Apache-2.0
+  https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2

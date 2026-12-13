@@ -9,6 +9,7 @@ import '../../widgets/common.dart';
 import '../../widgets/dot_face.dart';
 import '../agents/agents_repository.dart';
 import '../auth/auth_repository.dart';
+import '../local/image_gen.dart';
 import '../local/local_llm.dart';
 import 'chat_controller.dart';
 import 'composer.dart';
@@ -316,6 +317,12 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       onStop: _chat.stop,
       onPickTarget: _pickTarget,
       onListeningChanged: (v) => setState(() => _listening = v),
+      onImage: (_chat.target?.isLocal ?? false) && LocalImageGen.instance.platformSupported
+          ? (prompt) {
+              _stickToBottom = true;
+              _chat.generateImage(prompt);
+            }
+          : null,
       incognito: _chat.incognito,
     );
 

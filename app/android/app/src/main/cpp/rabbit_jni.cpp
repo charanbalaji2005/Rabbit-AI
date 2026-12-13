@@ -18,6 +18,7 @@
 
 #if RABBIT_HAS_LLAMA
 #include "llama.h"
+#include "rabbit_embed.h"
 #include "rabbit_engine.h"
 #endif
 
@@ -206,6 +207,76 @@ JNIEXPORT jstring JNICALL JNI_FN(nativeChat)(JNIEnv * env, jobject, jlong h, job
     (void) repeat_penalty; (void) max_tokens; (void) seed; (void) callback;
     throw_java(env, "On-device AI isn't supported on this CPU.");
     return nullptr;
+#endif
+}
+
+// ---- Sentence embeddings (MiniLM) for semantic memory --------------------------------
+
+JNIEXPORT jlong JNICALL JNI_FN(nativeEmbedLoad)(JNIEnv * env, jobject, jstring path, jint n_threads) {
+#if RABBIT_HAS_LLAMA
+    auto * e = new rabbit::Embedder();
+    std::string err;
+    if (!e->load(to_std(env, path), n_threads, err)) {
+        delete e;
+        throw_java(env, err);
+        return 0;
+    }
+    return reinterpret_cast<jlong>(e);
+#else
+    (void) path;
+    (void) n_threads;
+    throw_java(env, "Embeddings need a 64-bit phone.");
+    return 0;
+#endif
+}
+
+JNIEXPORT jint JNICALL JNI_FN(nativeEmbedDim)(JNIEnv *, jobject, jlong h) {
+#if RABBIT_HAS_LLAMA
+    return h ? reinterpret_cast<rabbit::Embedder *>(h)->dim() : 0;
+#else
+    (void) h;
+    return 0;
+#endif
+}
+
+// Returns texts.length * dim floats, one L2-normalised vector per text.
+JNIEXPORT jfloatArray JNICALL JNI_FN(nativeEmbed)(JNIEnv * env, jobject, jlong h, jobjectArray texts) {
+#if RABBIT_HAS_LLAMA
+    auto * e = reinterpret_cast<rabbit::Embedder *>(h);
+    if (!e) {
+        throw_java(env, "The embedding model isn't loaded.");
+        return nullptr;
+    }
+    std::vector<std::string> in;
+    const jsize n = env->GetArrayLength(texts);
+    in.reserve(static_cast<size_t>(n));
+    for (jsize i = 0; i < n; ++i) {
+        auto s = static_cast<jstring>(env->GetObjectArrayElement(texts, i));
+        in.push_back(to_utf8(env, s));
+        env->DeleteLocalRef(s);
+    }
+    std::vector<float> out;
+    std::string err;
+    if (!e->embed(in, out, err)) {
+        throw_java(env, err);
+        return nullptr;
+    }
+    jfloatArray arr = env->NewFloatArray(static_cast<jsize>(out.size()));
+    if (arr) env->SetFloatArrayRegion(arr, 0, static_cast<jsize>(out.size()), out.data());
+    return arr;
+#else
+    (void) h;
+    (void) texts;
+    throw_java(env, "Embeddings need a 64-bit phone.");
+    return nullptr;
+#endif
+}
+
+JNIEXPORT void JNICALL JNI_FN(nativeEmbedFree)(JNIEnv *, jobject, jlong h) {
+#if RABBIT_HAS_LLAMA
+    delete reinterpret_cast<rabbit::Embedder *>(h);
+#else
+    (void) h;
 #endif
 }
 

@@ -9,6 +9,8 @@ import '../../core/api_client.dart';
 import '../../core/util.dart';
 import '../../widgets/dot_face.dart';
 import '../agents/agents_repository.dart';
+import '../local/image_gen.dart';
+import '../local/semantic_memory.dart';
 import '../local/local_llm.dart';
 
 /// Either an agent (which brings its own model) or a raw provider/model.
@@ -146,6 +148,12 @@ class ChatMsg {
 
   /// Replaces "Thinking" while the on-device model is being set up ("Loading the on-device model…").
   String? progress;
+
+  /// A reasoning model's thinking, shown collapsed above the answer (not saved or sent back).
+  String? reasoning;
+
+  /// A picture made on the phone (PNG in app storage), shown above [content].
+  String? imagePath;
   final DateTime createdAt;
   List<MsgFile> files;
 
@@ -386,15 +394,29 @@ class ChatController extends ChangeNotifier {
   Future<void> _runLocal(String modelId, ChatMsg reply, {bool fallback = false}) async {
     final llm = LocalLlm.instance;
     final history = <Map<String, String>>[];
-    for (final m in messages) {
+    for (var i = 0; i < messages.length; i++) {
+      final m = messages[i];
       if (identical(m, reply)) break;
+      // Image requests and pictures aren't text the model can use: leave both out.
+      if (m.imagePath != null || (m.isUser && i + 1 < messages.length && messages[i + 1].imagePath != null)) continue;
       final ok = m.isUser || m.status == 'complete' || m.status == 'stopped';
       final text = m.content.replaceAll(RegExp(r'\n\n<attachment[\s\S]*</attachment>$'), '').trim();
       if (!ok || text.isEmpty) continue;
       history.add({'role': m.isUser ? 'user' : 'assistant', 'content': text});
     }
     // The engine also trims to the context window; this keeps prompts small and fast.
-    final recent = history.length > 24 ? history.sublist(history.length - 24) : history;
+    var recent = history.length > 24 ? history.sublist(history.length - 24) : history;
+    // Long chats: bring back older messages about the same topic (MiniLM, on the phone).
+    if (history.length > 24 && recent.isNotEmpty && recent.last['role'] == 'user') {
+      final question = recent.last['content']!;
+      final recalled = await SemanticMemory.instance.recall(question, history.sublist(0, history.length - 24));
+      if (recalled.isNotEmpty) {
+        recent = [
+          ...recent.sublist(0, recent.length - 1),
+          {'role': 'user', 'content': '${SemanticMemory.note(recalled)}\n$question'},
+        ];
+      }
+    }
 
     _localRunning = true;
     void onLlmChange() {
@@ -412,21 +434,51 @@ class ChatController extends ChangeNotifier {
     onLlmChange();
     StreamSubscription<String>? sub;
     try {
-      final gen = llm.generate(modelId: modelId, messages: [
-        {'role': 'system', 'content': LocalLlm.systemPrompt()},
-        ...recent,
-      ]);
+      final model = llm.modelById(modelId);
+      final g = model?.generation ?? const <String, dynamic>{};
+      double num_(String k, double d) => (g[k] as num?)?.toDouble() ?? d;
+      final gen = llm.generate(
+        modelId: modelId,
+        messages: [
+          if (model?.usesSystemPrompt ?? true) {'role': 'system', 'content': LocalLlm.systemPrompt()},
+          ...recent,
+        ],
+        temperature: num_('temperature', 0.7),
+        topP: num_('topP', 0.9),
+        topK: (g['topK'] as num?)?.toInt() ?? 40,
+        minP: num_('minP', 0.05),
+        repeatPenalty: num_('repeatPenalty', 1.1),
+        maxTokens: (g['maxTokens'] as num?)?.toInt() ?? 768,
+      );
+      // Reasoning models (DeepSeek R1) write their thinking first, closed by </think>; it's shown
+      // separately from the answer, and only the answer goes back into the chat history.
+      final split = (model?.reasoning ?? false) ? ThinkSplitter() : null;
       sub = gen.text.listen((piece) {
         if (piece.isEmpty) return;
-        reply
-          ..status = 'streaming'
-          ..progress = null
-          ..content += piece;
+        if (split != null) {
+          split.add(piece);
+          reply
+            ..reasoning = split.thinking
+            ..content = split.answer
+            ..status = split.answer.isEmpty ? 'thinking' : 'streaming'
+            ..progress = split.answer.isEmpty ? 'Thinking it through' : null;
+        } else {
+          reply
+            ..status = 'streaming'
+            ..progress = null
+            ..content += piece;
+        }
         _notify();
       });
       // [done] completes after the text stream has delivered every piece and closed.
       final stats = await gen.done;
       reply.progress = null;
+      if (split != null && split.answer.isEmpty && split.thinking.isNotEmpty) {
+        // Ran out of room (or was stopped) before finishing its thinking: show what it has.
+        reply
+          ..content = split.thinking
+          ..reasoning = null;
+      }
       if (stats.stopReason == 'cancelled' || _stopRequested) {
         reply.status = 'stopped';
       } else if (reply.content.trim().isEmpty) {
@@ -457,6 +509,54 @@ class ChatController extends ChangeNotifier {
     _stopRequested = true;
     _client?.close();
     if (_localRunning) LocalLlm.instance.cancel();
+    if (_imageRunning) LocalImageGen.instance.cancel();
+  }
+
+  bool _imageRunning = false;
+
+  /// Draws [prompt] with the bundled Stable Diffusion model (SDXS-512), fully offline.
+  Future<void> generateImage(String prompt) async {
+    final text = prompt.trim();
+    if (text.isEmpty || isStreaming) return;
+    final gen = LocalImageGen.instance;
+    final userMsg = ChatMsg(role: 'user', content: text);
+    final reply = ChatMsg(role: 'assistant', status: 'thinking', model: 'Stable Diffusion (SDXS) · offline')..progress = gen.statusText;
+    messages
+      ..add(userMsg)
+      ..add(reply);
+    _stopRequested = false;
+    _imageRunning = true;
+    _localRunning = true; // blocks other sends; stop() cancels the image
+    final started = DateTime.now();
+    void onProgress() {
+      if (reply.status != 'thinking') return;
+      reply.progress = gen.statusText;
+      _notify();
+    }
+
+    gen.addListener(onProgress);
+    _notify();
+    try {
+      final path = await gen.generate(prompt: text);
+      final secs = DateTime.now().difference(started).inSeconds;
+      reply
+        ..imagePath = path
+        ..content = 'Made on your phone in ${secs}s · ${LocalImageGen.defaultSize}×${LocalImageGen.defaultSize}'
+        ..status = 'complete';
+    } on ImageGenException catch (e) {
+      reply.status = (e.code == 'cancelled' || _stopRequested) ? 'stopped' : 'error';
+      if (reply.status == 'error') reply.error = e.message;
+    } catch (e) {
+      reply
+        ..status = 'error'
+        ..error = errorText(e);
+    } finally {
+      gen.removeListener(onProgress);
+      reply.progress = null;
+      _imageRunning = false;
+      _localRunning = false;
+      _notify();
+    }
   }
 
   /// Re-sends the user message that preceded a failed reply.

@@ -11,6 +11,7 @@ import '../../core/util.dart';
 import '../../widgets/glass.dart';
 import '../../widgets/motion.dart';
 import '../../widgets/rabbit_badge.dart';
+import '../local/offline_voice.dart';
 import 'attachments.dart';
 import 'chat_controller.dart';
 
@@ -25,8 +26,13 @@ class Composer extends ConsumerStatefulWidget {
     required this.onStop,
     required this.onPickTarget,
     this.onListeningChanged,
+    this.onImage,
     this.incognito = false,
   });
+
+  /// Set when the chat can draw pictures offline: the composer then shows an "Image" toggle,
+  /// and while it's on, sending calls this with the prompt instead of [onSend].
+  final ValueChanged<String>? onImage;
 
   final String draftKey;
   final ChatTarget? target;
@@ -81,6 +87,7 @@ class _ComposerState extends ConsumerState<Composer> {
     _text.dispose();
     _focus.dispose();
     _speech.stop();
+    if (_offlineMic) OfflineVoice.instance.cancelListening();
     super.dispose();
   }
 
@@ -97,6 +104,12 @@ class _ComposerState extends ConsumerState<Composer> {
       return;
     }
     if (!_canSend) return;
+    if (_imageMode && widget.onImage != null) {
+      widget.onImage!(_text.text);
+      _text.clear();
+      chatDrafts.remove(widget.draftKey);
+      return;
+    }
     final ready = _files.where((f) => f.status == 'ready').map((f) => f.asMsgFile!).toList();
     widget.onSend(_text.text, ready, _web);
     _text.clear();
@@ -122,7 +135,49 @@ class _ComposerState extends ConsumerState<Composer> {
     }
   }
 
+  /// On-device chats use the bundled Whisper model, so voice input works with no internet.
+  bool get _useWhisper => widget.target?.isLocal == true && OfflineVoice.instance.supported;
+  bool _offlineMic = false;
+  bool _transcribing = false;
+  bool _imageMode = false;
+
+  Future<void> _toggleWhisper() async {
+    final voice = OfflineVoice.instance;
+    if (_listening) {
+      _setListening(false);
+      setState(() => _transcribing = true);
+      try {
+        final said = await voice.stopAndTranscribe();
+        if (!mounted) return;
+        if (said.isEmpty) {
+          showSnack(context, 'Didn’t catch that. Hold the phone closer and try again.');
+        } else {
+          _text.text = '$_beforeSpeech$said';
+          _text.selection = TextSelection.collapsed(offset: _text.text.length);
+        }
+      } on VoiceException catch (e) {
+        if (mounted) showSnack(context, e.message);
+      } finally {
+        _offlineMic = false;
+        if (mounted) setState(() => _transcribing = false);
+      }
+      return;
+    }
+    try {
+      await voice.startListening(onLimit: () {
+        if (_listening && _offlineMic) _toggleWhisper(); // Whisper's 30 s limit
+      });
+      _offlineMic = true;
+      _beforeSpeech = _text.text.isEmpty ? '' : '${_text.text.trimRight()} ';
+      _setListening(true);
+    } on VoiceException catch (e) {
+      if (mounted) showSnack(context, e.message);
+    }
+  }
+
   Future<void> _toggleVoice() async {
+    if (_transcribing) return;
+    if (_offlineMic || (!_listening && _useWhisper)) return _toggleWhisper();
     if (_listening) {
       await _speech.stop();
       _setListening(false);
@@ -279,9 +334,20 @@ class _ComposerState extends ConsumerState<Composer> {
               active: _web == true,
               onPressed: () => setState(() => _web = switch (_web) { null => true, true => false, false => null }),
             ),
+            if (widget.onImage != null)
+              LiquidIconButton(
+                icon: _imageMode ? Icons.brush_rounded : Icons.image_outlined,
+                tooltip: _imageMode ? 'Image mode on: your message is drawn offline' : 'Create an image (offline)',
+                active: _imageMode,
+                onPressed: () => setState(() => _imageMode = !_imageMode),
+              ),
             LiquidIconButton(
-              icon: _listening ? Icons.graphic_eq_rounded : Icons.mic_none_rounded,
-              tooltip: _listening ? 'Stop voice input' : 'Voice input',
+              icon: _transcribing ? Icons.hourglass_top_rounded : (_listening ? Icons.graphic_eq_rounded : Icons.mic_none_rounded),
+              tooltip: _transcribing
+                  ? 'Transcribing on your phone…'
+                  : _listening
+                      ? (_offlineMic ? 'Stop and transcribe (offline)' : 'Stop voice input')
+                      : (_useWhisper ? 'Voice input (offline Whisper)' : 'Voice input'),
               active: _listening,
               onPressed: widget.streaming ? null : _toggleVoice,
             ),

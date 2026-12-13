@@ -27,12 +27,34 @@ class LocalModel {
     this.bundled = false,
     this.extracted = false,
     this.loaded = false,
+    this.downloadable = false,
+    this.downloading = false,
+    this.downloadedBytes = 0,
+    this.generation = const {},
   });
 
   final String id, name, file, description, parameters, quantization, license, licenseUrl;
   final int sizeBytes, originalSizeBytes, contextLength;
   final num minRamGb;
   final bool isDefault, bundled, extracted, loaded;
+
+  /// Not inside the APK: offered for download in the app. [extracted] means it's downloaded.
+  final bool downloadable, downloading;
+
+  /// Bytes of a partial download kept on the phone (resumed on the next download).
+  final int downloadedBytes;
+
+  /// Per-model generation settings from the manifest (temperature, maxTokens, reasoning...).
+  final Map<String, dynamic> generation;
+
+  /// On the phone and ready to load: built into the APK, or downloaded.
+  bool get available => bundled || (downloadable && extracted);
+
+  /// Writes its reasoning inside `<think>…</think>` before the answer (DeepSeek R1).
+  bool get reasoning => generation['reasoning'] == true;
+
+  /// False for models trained without a system prompt (DeepSeek R1 recommends none).
+  bool get usesSystemPrompt => generation['systemPrompt'] != false;
 
   /// Shown in pickers: "Qwen2.5 1.5B · Q4_K_M · 1.1 GB".
   String get subtitle => [if (quantization.isNotEmpty) quantization, if (sizeBytes > 0) formatBytes(sizeBytes)].join(' · ');
@@ -54,6 +76,10 @@ class LocalModel {
         bundled: (m['bundled'] as bool?) ?? false,
         extracted: (m['extracted'] as bool?) ?? false,
         loaded: (m['loaded'] as bool?) ?? false,
+        downloadable: (m['downloadable'] as bool?) ?? false,
+        downloading: (m['downloading'] as bool?) ?? false,
+        downloadedBytes: (m['downloadedBytes'] as num?)?.toInt() ?? 0,
+        generation: m['generation'] is Map ? Map<String, dynamic>.from(m['generation'] as Map) : const {},
       );
 }
 
@@ -66,8 +92,11 @@ class LocalStatus {
   final Map<String, dynamic>? loadedInfo;
   final Map<String, dynamic> device;
 
-  List<LocalModel> get usable => supported ? models.where((m) => m.bundled).toList() : const [];
-  LocalModel? get defaultModel => usable.where((m) => m.isDefault).firstOrNull ?? usable.firstOrNull;
+  List<LocalModel> get usable => supported ? models.where((m) => m.available).toList() : const [];
+
+  /// Optional models the user can still download.
+  List<LocalModel> get downloadable => supported ? models.where((m) => m.downloadable && !m.extracted).toList() : const [];
+  LocalModel? get defaultModel => usable.where((m) => m.isDefault).firstOrNull ?? usable.where((m) => m.bundled).firstOrNull ?? usable.firstOrNull;
   int get totalRamBytes => (device['totalRamBytes'] as num?)?.toInt() ?? 0;
 
   factory LocalStatus.fromMap(Map m) => LocalStatus(
@@ -99,6 +128,34 @@ class LocalLlmException implements Exception {
   final String message;
   @override
   String toString() => message;
+}
+
+/// Splits a reasoning model's output (DeepSeek R1) into its thinking and its answer at
+/// `</think>`. The chat template may open `<think>` itself, so the stream can start inside the
+/// thinking with no opening tag.
+class ThinkSplitter {
+  final _raw = StringBuffer();
+  String thinking = '';
+  String answer = '';
+
+  void add(String piece) {
+    _raw.write(piece);
+    final s = _raw.toString();
+    final end = s.indexOf('</think>');
+    if (end < 0) {
+      thinking = _strip(s);
+      answer = '';
+    } else {
+      thinking = _strip(s.substring(0, end));
+      answer = s.substring(end + '</think>'.length).trimLeft();
+    }
+  }
+
+  static String _strip(String s) {
+    var t = s.trimLeft();
+    if (t.startsWith('<think>')) t = t.substring('<think>'.length);
+    return t.trim();
+  }
 }
 
 /// A reply being generated: [text] streams pieces as they're produced, [done] completes with stats.
@@ -137,6 +194,44 @@ class LocalLlm extends ChangeNotifier {
   String? lastError;
   LocalGenStats? lastStats;
 
+  /// Optional models downloading now: id -> progress (0..1, null when the size is unknown).
+  final downloadProgress = <String, double?>{};
+  final downloadReceived = <String, int>{};
+
+  /// Why the last download of a model stopped (null when it finished).
+  final downloadErrors = <String, String?>{};
+
+  bool isDownloading(String id) => downloadProgress.containsKey(id);
+
+  /// Downloads an optional model into app storage (resumes a partial download, verifies the
+  /// SHA-256). Progress arrives through [downloadProgress]. Throws [LocalLlmException].
+  Future<void> download(String id) async {
+    if (!platformSupported || isDownloading(id)) return;
+    if (!_pluginOk) await refresh();
+    _listen();
+    downloadProgress[id] = null;
+    downloadErrors.remove(id);
+    notifyListeners();
+    try {
+      await _methods.invokeMethod<String>('download', {'id': id});
+    } on PlatformException catch (e) {
+      throw LocalLlmException(e.code, e.message ?? 'The download failed.');
+    } on MissingPluginException {
+      throw LocalLlmException('unsupported', 'This build has no on-device AI engine.');
+    } finally {
+      downloadProgress.remove(id);
+      await refresh();
+    }
+  }
+
+  /// Pauses a download; the part already downloaded is kept and resumed next time.
+  Future<void> cancelDownload(String id) async {
+    if (!platformSupported) return;
+    try {
+      await _methods.invokeMethod<void>('cancelDownload', {'id': id});
+    } catch (_) {}
+  }
+
   StreamSubscription<dynamic>? _eventsSub;
   final _streams = <String, StreamController<String>>{};
   Future<LocalStatus>? _statusFuture;
@@ -160,6 +255,19 @@ class LocalLlm extends ChangeNotifier {
         preparingId = (e['done'] == true) ? null : e['id'] as String?;
         prepareProgress = (e['progress'] as num?)?.toDouble();
         notifyListeners();
+      case 'download':
+        final id = e['id'] as String?;
+        if (id == null) break;
+        if (e['done'] == true) {
+          downloadProgress.remove(id);
+          downloadErrors[id] = e['error'] as String?;
+          refresh();
+        } else {
+          downloadErrors.remove(id);
+          downloadProgress[id] = (e['progress'] as num?)?.toDouble();
+          downloadReceived[id] = (e['received'] as num?)?.toInt() ?? 0;
+          notifyListeners();
+        }
       case 'loaded':
         refresh();
       case 'unloaded':
@@ -300,10 +408,11 @@ class LocalLlm extends ChangeNotifier {
       await ensureLoaded(modelId);
       if (_primed.contains(key)) return;
       _primed.add(key);
+      final withSystem = modelById(modelId)?.usesSystemPrompt ?? true;
       await _methods.invokeMapMethod<String, dynamic>('generate', {
         'requestId': 'prime',
         'messages': [
-          {'role': 'system', 'content': systemPrompt()},
+          if (withSystem) {'role': 'system', 'content': systemPrompt()},
           {'role': 'user', 'content': 'Hi'},
         ],
         'temperature': 0.0,

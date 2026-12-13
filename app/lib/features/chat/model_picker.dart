@@ -196,7 +196,21 @@ class _TargetPickerState extends ConsumerState<_TargetPicker> {
             LocalLlm.instance.setPreferred(m.id);
             Navigator.pop(context, ChatTarget.local(m));
           },
+          onLongPress: m.downloadable ? () => _confirmDelete(context, m) : null,
         ),
+      if (st.supported && st.downloadable.isNotEmpty) ...[
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 10, 12, 2),
+          child: Text('Download more models', style: context.text.titleSmall),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
+          child: Text('One-time download (Wi-Fi recommended). After that they work offline like the built-in ones.',
+              style: TextStyle(color: nx.muted, fontSize: 12.5)),
+        ),
+        for (final m in st.downloadable.where((m) => _match(m.name) || _match('download offline on-device phone')))
+          _downloadTile(context, local, m, ramGb),
+      ],
       if (st.supported && st.usable.isNotEmpty)
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 2, 8, 6),
@@ -239,6 +253,67 @@ class _TargetPickerState extends ConsumerState<_TargetPicker> {
         ),
       const SizedBox(height: 6),
     ];
+  }
+
+  Widget _downloadTile(BuildContext context, LocalLlm local, LocalModel m, double ramGb) {
+    final nx = context.nx;
+    final active = local.isDownloading(m.id) || m.downloading;
+    final progress = local.downloadProgress[m.id];
+    final received = local.downloadReceived[m.id] ?? m.downloadedBytes;
+    final error = local.downloadErrors[m.id];
+    final status = active
+        ? (progress == null
+            ? 'Starting download…'
+            : 'Downloading ${(progress * 100).round()}% · ${formatBytes(received)} of ${formatBytes(m.sizeBytes)}')
+        : error ?? (m.downloadedBytes > 0 ? 'Paused at ${formatBytes(m.downloadedBytes)} of ${formatBytes(m.sizeBytes)}' : null);
+    return ListTile(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      leading: CircleAvatar(
+        backgroundColor: nx.raised,
+        child: active
+            ? SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5, value: progress))
+            : Icon(Icons.download_rounded, color: nx.ink),
+      ),
+      title: Text(m.name),
+      subtitle: Text(
+        [
+          status ?? m.subtitle,
+          if (m.minRamGb > 0 && ramGb > 0 && ramGb + 0.5 < m.minRamGb) 'may be slow: needs ~${m.minRamGb} GB RAM',
+          if (m.description.isNotEmpty) m.description,
+        ].join(' · '),
+        maxLines: 3,
+        overflow: TextOverflow.ellipsis,
+        style: error != null && !active ? TextStyle(color: nx.danger) : null,
+      ),
+      trailing: active
+          ? IconButton(tooltip: 'Pause download', icon: const Icon(Icons.pause_rounded), onPressed: () => local.cancelDownload(m.id))
+          : IconButton(
+              tooltip: m.downloadedBytes > 0 ? 'Resume download' : 'Download ${formatBytes(m.sizeBytes)}',
+              icon: Icon(m.downloadedBytes > 0 ? Icons.play_arrow_rounded : Icons.download_rounded),
+              onPressed: () => _startDownload(m),
+            ),
+      onTap: active ? null : () => _startDownload(m),
+    );
+  }
+
+  void _startDownload(LocalModel m) {
+    // Errors (no space, network, checksum) are shown in the tile from LocalLlm.downloadErrors.
+    LocalLlm.instance.download(m.id).then((_) {}, onError: (_) {});
+  }
+
+  Future<void> _confirmDelete(BuildContext context, LocalModel m) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Delete ${m.name}?'),
+        content: Text('This frees ${formatBytes(m.sizeBytes)} on your phone. You can download it again any time.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Delete')),
+        ],
+      ),
+    );
+    if (ok == true) await LocalLlm.instance.deleteExtracted(m.id);
   }
 
   static String _profileLabel(String p) => switch (p) {

@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -9,6 +10,7 @@ import '../../widgets/dot_face.dart';
 import '../../widgets/glass.dart';
 import '../../widgets/motion.dart';
 import '../../core/util.dart';
+import '../local/offline_voice.dart';
 import 'attachments.dart';
 import 'chat_controller.dart';
 import 'response_cards.dart';
@@ -106,6 +108,8 @@ class MessageView extends StatelessWidget {
           if (msg.sources?.searchQuery != null) _SearchCard(sources: msg.sources!, streaming: msg.status == 'thinking'),
           if (msg.sources?.repoQuery != null) RepoResultsCard(sources: msg.sources!),
           if (msg.sources != null && !msg.sources!.isEmpty) _SourcesRow(sources: msg.sources!),
+          if ((msg.reasoning ?? '').isNotEmpty) _ReasoningCard(text: msg.reasoning!, live: msg.status == 'thinking'),
+          if (msg.imagePath != null) _GeneratedImage(path: msg.imagePath!),
           if (msg.status == 'thinking')
             Padding(padding: const EdgeInsets.only(top: 9), child: _ThinkingLabel(searching: msg.sources?.web.isNotEmpty ?? false, label: msg.progress))
           else if (msg.content.isNotEmpty)
@@ -143,6 +147,7 @@ class MessageView extends StatelessWidget {
             ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Copied')));
           },
         ),
+        if (OfflineVoice.instance.supported && msg.content.trim().isNotEmpty) _ReadAloudButton(text: msg.content),
         LiquidIconButton(
           tooltip: isAgent ? 'Good answer: save as an example' : 'Good answer',
           size: 34,
@@ -395,6 +400,127 @@ class _ThinkingLabelState extends State<_ThinkingLabel> with SingleTickerProvide
   }
 }
 
+/// A picture made on the phone. Tap to view it full screen (pinch to zoom).
+class _GeneratedImage extends StatelessWidget {
+  const _GeneratedImage({required this.path});
+  final String path;
+
+  @override
+  Widget build(BuildContext context) {
+    final image = Image.file(File(path), fit: BoxFit.contain, errorBuilder: (_, __, ___) => const Text('The image file is no longer on this phone.'));
+    return Padding(
+      padding: const EdgeInsets.only(top: 6, bottom: 4),
+      child: GestureDetector(
+        onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
+          builder: (_) => Scaffold(
+            backgroundColor: Colors.black,
+            appBar: AppBar(backgroundColor: Colors.black, foregroundColor: Colors.white),
+            body: Center(child: InteractiveViewer(maxScale: 5, child: Image.file(File(path)))),
+          ),
+        )),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 360, maxHeight: 360),
+          child: ClipRRect(borderRadius: BorderRadius.circular(16), child: image),
+        ),
+      ),
+    );
+  }
+}
+
+/// Reads a reply aloud with the bundled Piper voice (offline). Tapping again stops it.
+class _ReadAloudButton extends StatefulWidget {
+  const _ReadAloudButton({required this.text});
+  final String text;
+
+  /// The reply currently being read, so only its button shows "stop".
+  static String? _current;
+
+  @override
+  State<_ReadAloudButton> createState() => _ReadAloudButtonState();
+}
+
+class _ReadAloudButtonState extends State<_ReadAloudButton> {
+  final _voice = OfflineVoice.instance;
+
+  Future<void> _toggle() async {
+    if (_voice.speaking.value && _ReadAloudButton._current == widget.text) {
+      await _voice.stopSpeaking();
+      return;
+    }
+    _ReadAloudButton._current = widget.text;
+    try {
+      await _voice.speak(widget.text);
+    } on VoiceException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<bool>(
+        valueListenable: _voice.speaking,
+        builder: (context, speaking, _) {
+          final mine = speaking && _ReadAloudButton._current == widget.text;
+          return LiquidIconButton(
+            tooltip: mine ? 'Stop reading' : 'Read aloud (offline)',
+            size: 34,
+            active: mine,
+            icon: mine ? Icons.stop_circle_outlined : Icons.volume_up_rounded,
+            onPressed: _toggle,
+          );
+        },
+      );
+}
+
+/// A reasoning model's thinking: collapsed under "Show thinking"; while it's still thinking,
+/// the latest lines are shown live so the user sees progress.
+class _ReasoningCard extends StatefulWidget {
+  const _ReasoningCard({required this.text, required this.live});
+  final String text;
+  final bool live;
+  @override
+  State<_ReasoningCard> createState() => _ReasoningCardState();
+}
+
+class _ReasoningCardState extends State<_ReasoningCard> {
+  bool _open = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final nx = context.nx;
+    final style = TextStyle(fontSize: 13.5, height: 1.45, color: nx.muted);
+    final lines = widget.text.split('\n').where((l) => l.trim().isNotEmpty).toList();
+    final preview = lines.length > 3 ? lines.sublist(lines.length - 3).join('\n') : lines.join('\n');
+    return Container(
+      margin: const EdgeInsets.only(top: 6, bottom: 4),
+      decoration: BoxDecoration(color: nx.raised, borderRadius: BorderRadius.circular(14), border: Border.all(color: nx.border)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        InkWell(
+          borderRadius: BorderRadius.circular(14),
+          onTap: () => setState(() => _open = !_open),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
+            child: Row(children: [
+              Icon(Icons.psychology_alt_outlined, size: 16, color: nx.muted),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(widget.live ? 'Thinking…' : (_open ? 'Hide thinking' : 'Show thinking'),
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: nx.muted)),
+              ),
+              Icon(_open ? Icons.expand_less_rounded : Icons.expand_more_rounded, size: 18, color: nx.muted),
+            ]),
+          ),
+        ),
+        if (_open)
+          Padding(padding: const EdgeInsets.fromLTRB(12, 0, 12, 10), child: SelectableText(widget.text, style: style))
+        else if (widget.live && preview.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+            child: Text(preview, style: style, maxLines: 3, overflow: TextOverflow.ellipsis),
+          ),
+      ]),
+    );
+  }
+}
 
 String _stars(int n) => n >= 1000 ? '${(n / 1000).toStringAsFixed(n >= 10000 ? 0 : 1)}k' : '$n';
 

@@ -72,7 +72,7 @@ if(RABBIT_HAS_LLAMA)
     endif()
 endif()
 
-add_library(rabbit_llm SHARED rabbit_jni.cpp $<$<BOOL:${RABBIT_HAS_LLAMA}>:rabbit_engine.cpp>)
+add_library(rabbit_llm SHARED rabbit_jni.cpp $<$<BOOL:${RABBIT_HAS_LLAMA}>:rabbit_engine.cpp> $<$<BOOL:${RABBIT_HAS_LLAMA}>:rabbit_embed.cpp>)
 target_compile_definitions(rabbit_llm PRIVATE RABBIT_HAS_LLAMA=$<BOOL:${RABBIT_HAS_LLAMA}>)
 target_compile_options(rabbit_llm PRIVATE -O3 -fvisibility=hidden)
 
@@ -87,4 +87,62 @@ else()
     if(JNI_FOUND)
         target_include_directories(rabbit_llm PRIVATE ${JNI_INCLUDE_DIRS})
     endif()
+endif()
+
+# ---- Image generation: stable-diffusion.cpp (arm64 phones only) --------------------------
+#
+# stable-diffusion.cpp carries its own patched ggml, which must not mix with llama.cpp's ggml
+# above. So it is built as a separate static project, linked into librabbit_sd.so, and none of
+# its symbols are exported (--exclude-libs,ALL); the two engines never see each other.
+# Source: app/native/stable-diffusion.cpp (run app/native/fetch_stable_diffusion_cpp.sh once).
+set(SD_CPP_DIR "${CMAKE_CURRENT_LIST_DIR}/../../../../../native/stable-diffusion.cpp")
+get_filename_component(SD_CPP_DIR "${SD_CPP_DIR}" ABSOLUTE)
+
+if(ANDROID AND ANDROID_ABI STREQUAL "arm64-v8a" AND EXISTS "${SD_CPP_DIR}/CMakeLists.txt")
+    include(ExternalProject)
+    set(_sd_bin "${CMAKE_CURRENT_BINARY_DIR}/sdcpp-build")
+    set(_sd_libs
+        "${_sd_bin}/libstable-diffusion.a"
+        "${_sd_bin}/ggml/src/libggml.a"
+        "${_sd_bin}/ggml/src/libggml-cpu.a"
+        "${_sd_bin}/ggml/src/libggml-base.a")
+    ExternalProject_Add(sdcpp
+        SOURCE_DIR "${SD_CPP_DIR}"
+        BINARY_DIR "${_sd_bin}"
+        CMAKE_ARGS
+            -DCMAKE_TOOLCHAIN_FILE=${CMAKE_TOOLCHAIN_FILE}
+            -DANDROID_ABI=${ANDROID_ABI}
+            -DANDROID_PLATFORM=${ANDROID_PLATFORM}
+            -DANDROID_STL=c++_shared
+            -DCMAKE_BUILD_TYPE=Release
+            -DCMAKE_MAKE_PROGRAM=${CMAKE_MAKE_PROGRAM}
+            -DCMAKE_POSITION_INDEPENDENT_CODE=ON
+            -DBUILD_SHARED_LIBS=OFF
+            -DSD_BUILD_SHARED_LIBS=OFF
+            -DSD_BUILD_EXAMPLES=OFF
+            -DSD_OPENSSL=OFF
+            -DSD_WEBP=OFF
+            -DSD_WEBM=OFF
+            -DSD_BUILD_PCH=OFF
+            -DGGML_OPENMP=OFF
+            -DGGML_NATIVE=OFF
+            -DGGML_LLAMAFILE=OFF
+            -DGGML_CPU_ARM_ARCH=armv8.2-a+dotprod+fp16
+            # Its DGL video op uses posix_spawn (Android 9+). Declare newer APIs weak so the
+            # library still loads on Android 8; image generation never calls that op.
+            "-DCMAKE_C_FLAGS=-D__ANDROID_UNAVAILABLE_SYMBOLS_ARE_WEAK__ -Wno-unguarded-availability"
+            "-DCMAKE_CXX_FLAGS=-D__ANDROID_UNAVAILABLE_SYMBOLS_ARE_WEAK__ -Wno-unguarded-availability"
+        BUILD_COMMAND ${CMAKE_COMMAND} --build <BINARY_DIR> --target stable-diffusion
+        INSTALL_COMMAND ""
+        BUILD_BYPRODUCTS ${_sd_libs})
+
+    add_library(rabbit_sd SHARED rabbit_sd_jni.cpp)
+    add_dependencies(rabbit_sd sdcpp)
+    target_include_directories(rabbit_sd PRIVATE "${SD_CPP_DIR}/include")
+    target_compile_options(rabbit_sd PRIVATE -O3 -fvisibility=hidden)
+    target_link_libraries(rabbit_sd PRIVATE
+        -Wl,--start-group ${_sd_libs} -Wl,--end-group
+        android log)
+    target_link_options(rabbit_sd PRIVATE -Wl,--exclude-libs,ALL)
+    message(STATUS "rabbit_sd: stable-diffusion.cpp from ${SD_CPP_DIR}")
 endif()

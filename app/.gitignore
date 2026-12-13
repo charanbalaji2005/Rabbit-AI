@@ -8,3 +8,6 @@ build/
 
 # On-device LLM: vendored llama.cpp (app/native/fetch_llama_cpp.sh)
 native/llama.cpp/
+
+# Image engine: vendored stable-diffusion.cpp (app/native/fetch_stable_diffusion_cpp.sh)
+native/stable-diffusion.cpp/

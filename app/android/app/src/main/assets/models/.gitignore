@@ -1,3 +1,6 @@
 # Model weights are large build inputs, produced by model-compression/bundle_models.py.
 *.gguf
 *.part
+image/
+voice/
+embed/

@@ -54,4 +54,10 @@ internal object NativeLlm {
         seed: Int,
         callback: TextCallback,
     ): String
+
+    // Sentence embeddings (MiniLM) for semantic memory.
+    external fun nativeEmbedLoad(path: String, nThreads: Int): Long
+    external fun nativeEmbedDim(handle: Long): Int
+    external fun nativeEmbed(handle: Long, texts: Array<String>): FloatArray
+    external fun nativeEmbedFree(handle: Long)
 }

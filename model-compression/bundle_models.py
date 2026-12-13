@@ -39,6 +39,10 @@ APK_WARN_BYTES = 1_900 * 1024 * 1024
 # Google Play: base module <= 200 MB; bigger assets need an install-time asset pack.
 PLAY_BASE_LIMIT = 200 * 1024 * 1024
 
+# models.json fields copied into the app's manifest.json.
+ENTRY_KEYS = ("id", "name", "description", "parameters", "quantization", "file", "sourceModel",
+              "contextLength", "minRamGb", "license", "licenseUrl", "generation")
+
 
 def human(n: float) -> str:
     for unit in ("B", "KB", "MB", "GB"):
@@ -194,8 +198,7 @@ def main() -> None:
         dst = assets / m["file"]
         link_or_copy(src, dst)
         size = dst.stat().st_size
-        entry = {k: m[k] for k in ("id", "name", "description", "parameters", "quantization", "file",
-                                   "sourceModel", "contextLength", "minRamGb", "license", "licenseUrl") if k in m}
+        entry = {k: m[k] for k in ENTRY_KEYS if k in m}
         entry.update({"sizeBytes": size, "sha256": sha, "default": mid == default})
         if m.get("originalSizeMb"):
             entry["originalSizeBytes"] = m["originalSizeMb"] * 1024 * 1024
@@ -208,6 +211,21 @@ def main() -> None:
             f.unlink()
             print(f"  removed old {f.name}")
 
+    # Optional models: not in the APK, offered in the app's model picker and downloaded on demand.
+    # The app verifies each download against the pinned SHA-256, so it must be filled in.
+    for mid in catalog.get("downloadable", []):
+        if mid in ids:
+            continue  # bundled in this build
+        m = by_id[mid]
+        if not (m.get("url") and m.get("sha256") and m.get("sizeBytes")):
+            raise SystemExit(f"error: downloadable model {mid} needs url, sha256 and sizeBytes in models.json")
+        entry = {k: m[k] for k in ENTRY_KEYS if k in m}
+        entry.update({"url": m["url"], "sizeBytes": m["sizeBytes"], "sha256": m["sha256"].lower(), "default": False})
+        if m.get("originalSizeMb"):
+            entry["originalSizeBytes"] = m["originalSizeMb"] * 1024 * 1024
+        entries.append(entry)
+        print(f"• {m['name']}: download in app ({human(m['sizeBytes'])})")
+
     manifest = {"version": 1, "default": default, "models": entries}
     (assets / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
 
@@ -216,8 +234,9 @@ def main() -> None:
         licenses.append(f"{e['name']} ({e['file']}): {e['license']}\n  {e.get('licenseUrl', '')}\n  Source: {e.get('sourceModel', '')}\n")
     (assets / "LICENSES.txt").write_text("\n".join(licenses))
 
-    total = sum(e["sizeBytes"] for e in entries)
-    print(f"\nBundled {len(entries)} model(s), {human(total)}, into {assets}")
+    bundled = [e for e in entries if "url" not in e]
+    total = sum(e["sizeBytes"] for e in bundled)
+    print(f"\nBundled {len(bundled)} model(s), {human(total)}, into {assets}")
     print(f"Default model: {default}")
     if total > APK_WARN_BYTES:
         print("WARNING: models exceed ~1.9 GB. Some devices refuse to install APKs this large;"

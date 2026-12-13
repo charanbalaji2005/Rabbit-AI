@@ -40,6 +40,12 @@ class LocalLlmPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, EventChan
     /** Copies bundled models out of the APK. */
     private val io: ExecutorService = Executors.newSingleThreadExecutor { r -> Thread(r, "rabbit-llm-io") }
 
+    /** Downloads optional models (one at a time) so status calls on [io] never wait for the network. */
+    private val dl: ExecutorService = Executors.newSingleThreadExecutor { r -> Thread(r, "rabbit-llm-dl") }
+
+    /** Models being downloaded (or queued), each with its cancel flag. */
+    private val downloadCancel = ConcurrentHashMap<String, AtomicBoolean>()
+
     /**
      * Every native call runs here, so llama.cpp is never used from two threads. Raised priority:
      * ggml's worker threads are created from this thread and inherit it, so the scheduler keeps
@@ -156,15 +162,88 @@ class LocalLlmPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, EventChan
                     try {
                         val m = model(id)
                         if (loadedId == id) freeModel()
+                        downloadCancel[id]?.set(true)
                         synchronized(lockFor(m.file)) {
                             File(modelsDir, m.file).delete()
                             File(modelsDir, "${m.file}.ok").delete()
+                            File(modelsDir, "${m.file}.part").delete()
                         }
                         ok(result, null)
                     } catch (t: Throwable) {
                         fail(result, "delete_failed", t.message)
                     }
                 }
+            }
+            "extractAssetDir" -> {
+                val asset = call.argument<String>("asset") ?: return result.error("bad_args", "asset is required", null)
+                io.execute {
+                    try {
+                        ok(result, extractAssetDir(asset).absolutePath)
+                    } catch (e: LlmError) {
+                        fail(result, e.code, e.message)
+                    } catch (t: Throwable) {
+                        fail(result, "prepare_failed", t.message)
+                    }
+                }
+            }
+            "embed" -> {
+                val texts = call.argument<List<String>>("texts") ?: emptyList()
+                infer.execute {
+                    try {
+                        val (vectors, dim) = embed(texts)
+                        ok(result, mapOf("dim" to dim, "vectors" to vectors))
+                    } catch (e: LlmError) {
+                        fail(result, e.code, e.message)
+                    } catch (e: IllegalStateException) {
+                        fail(result, "embed_failed", e.message)
+                    } catch (t: Throwable) {
+                        fail(result, "embed_failed", t.message)
+                    }
+                }
+            }
+            "audioStart" -> {
+                audio.start(call.argument<Int>("sampleRate") ?: 22050)
+                result.success(null)
+            }
+            "audioWrite" -> {
+                val samples = call.argument<FloatArray>("samples")
+                if (samples != null) audio.write(samples)
+                result.success(null)
+            }
+            "audioFinish" -> {
+                audio.finish { main.post { result.success(null) } }
+            }
+            "audioStop" -> {
+                audio.stop()
+                result.success(null)
+            }
+            "download" -> {
+                val id = call.argument<String>("id") ?: return result.error("bad_args", "id is required", null)
+                val m = try {
+                    model(id)
+                } catch (e: LlmError) {
+                    return result.error(e.code, e.message, null)
+                }
+                downloadCancel[id] = AtomicBoolean(false)
+                dl.execute {
+                    try {
+                        ok(result, download(m).absolutePath)
+                    } catch (e: LlmError) {
+                        // A pause isn't an error: the tile shows "Paused at …" from the kept .part file.
+                        emit(mapOf("type" to "download", "id" to id, "done" to true, "error" to if (e.code == "cancelled") null else e.message))
+                        fail(result, e.code, e.message)
+                    } catch (t: Throwable) {
+                        emit(mapOf("type" to "download", "id" to id, "done" to true, "error" to t.message))
+                        fail(result, "download_failed", t.message)
+                    } finally {
+                        downloadCancel.remove(id)
+                    }
+                }
+            }
+            "cancelDownload" -> {
+                val id = call.argument<String>("id")
+                if (id != null) downloadCancel[id]?.set(true) else downloadCancel.values.forEach { it.set(true) }
+                result.success(null)
             }
             else -> result.notImplemented()
         }
@@ -180,6 +259,8 @@ class LocalLlmPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, EventChan
         val sha256: String,
         val sizeBytes: Long,
         val contextLength: Int,
+        /** Where to download the model from when it isn't inside the APK (null: bundled only). */
+        val url: String?,
         val json: JSONObject,
     )
 
@@ -198,6 +279,7 @@ class LocalLlmPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, EventChan
                 sha256 = o.optString("sha256", "").lowercase(),
                 sizeBytes = o.optLong("sizeBytes", -1),
                 contextLength = o.optInt("contextLength", 4096),
+                url = o.optString("url", "").ifEmpty { null },
                 json = o,
             )
         }
@@ -227,6 +309,9 @@ class LocalLlmPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, EventChan
             map["bundled"] = isBundled(m)
             map["extracted"] = isExtracted(m)
             map["loaded"] = loadedId == m.id
+            map["downloadable"] = m.url != null
+            map["downloading"] = downloadCancel.containsKey(m.id)
+            map["downloadedBytes"] = File(modelsDir, "${m.file}.part").length()
             map
         }
         // Remove copies of models that are no longer bundled (after an app update).
@@ -251,7 +336,10 @@ class LocalLlmPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, EventChan
         synchronized(lockFor(m.file)) {
             val out = File(modelsDir, m.file)
             if (isExtracted(m)) return out
-            if (!isBundled(m)) throw LlmError("missing", "${m.file} isn't inside this APK. Rebuild with model-compression/bundle_models.py.")
+            if (!isBundled(m)) {
+                if (m.url != null) throw LlmError("not_downloaded", "Download ${m.json.optString("name", m.id)} first (model picker, On this phone).")
+                throw LlmError("missing", "${m.file} isn't inside this APK. Rebuild with model-compression/bundle_models.py.")
+            }
 
             val free = DeviceProfile.freeStorage(modelsDir)
             val need = (if (m.sizeBytes > 0) m.sizeBytes else 0L) + 64L * 1024 * 1024
@@ -295,6 +383,199 @@ class LocalLlmPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, EventChan
             emit(mapOf("type" to "prepare", "id" to m.id, "copied" to copied, "total" to copied, "progress" to 1.0, "done" to true))
             return out
         }
+    }
+
+    // ---- Model folders (voice) -----------------------------------------------------------
+
+    /**
+     * Copies an APK asset folder (e.g. models/voice/tts, with espeak-ng's many small files) to
+     * private storage once per app install/update, because the voice engines read real files.
+     */
+    private fun extractAssetDir(asset: String): File {
+        val clean = asset.trim('/')
+        if (clean.contains("..")) throw LlmError("bad_args", "Invalid asset path.")
+        val out = File(context.noBackupFilesDir, clean)
+        val stamp = context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime.toString()
+        val marker = File(out, ".extracted")
+        if (marker.exists() && marker.readText() == stamp) return out
+        synchronized(lockFor(clean)) {
+            if (marker.exists() && marker.readText() == stamp) return out
+            out.deleteRecursively()
+            val buf = ByteArray(1 shl 20)
+            fun copy(path: String, dest: File): Int {
+                val children = context.assets.list(path) ?: emptyArray()
+                if (children.isEmpty()) {
+                    // A file (AssetManager can't tell an empty folder from a file; empty folders don't occur here).
+                    dest.parentFile?.mkdirs()
+                    context.assets.open(path, AssetManager.ACCESS_STREAMING).use { input ->
+                        FileOutputStream(dest).use { output ->
+                            while (true) {
+                                val n = input.read(buf)
+                                if (n < 0) break
+                                output.write(buf, 0, n)
+                            }
+                        }
+                    }
+                    return 1
+                }
+                dest.mkdirs()
+                return children.sumOf { copy("$path/$it", File(dest, it)) }
+            }
+            val files = copy(clean, out)
+            if (files == 0) throw LlmError("missing", "$clean isn't inside this APK.")
+            marker.writeText(stamp)
+            Log.i(TAG, "Unpacked $clean: $files files")
+            return out
+        }
+    }
+
+    // ---- Sentence embeddings (MiniLM, infer thread only) ---------------------------------
+
+    @Volatile private var embedHandle = 0L
+
+    /** Embeds [texts] with the bundled MiniLM model (loaded on first use, ~25 MB of RAM). */
+    private fun embed(texts: List<String>): Pair<FloatArray, Int> {
+        if (!NativeLlm.ensureInitialized(context.applicationInfo.nativeLibraryDir)) {
+            throw LlmError("unsupported", NativeLlm.loadError ?: "On-device AI isn't supported on this phone.")
+        }
+        if (embedHandle == 0L) {
+            val dir = extractAssetDir("models/embed")
+            val file = dir.listFiles { f -> f.name.endsWith(".gguf") }?.firstOrNull()
+                ?: throw LlmError("missing", "The memory model isn't in this build.")
+            embedHandle = NativeLlm.nativeEmbedLoad(file.absolutePath, 2)
+        }
+        if (texts.isEmpty()) return Pair(FloatArray(0), NativeLlm.nativeEmbedDim(embedHandle))
+        return Pair(NativeLlm.nativeEmbed(embedHandle, texts.toTypedArray()), NativeLlm.nativeEmbedDim(embedHandle))
+    }
+
+    /** Streams float PCM to the speaker (Piper's voice). One utterance at a time. */
+    private val audio = AudioOut()
+
+    // ---- Optional models: downloaded once into app storage (dl thread only) ------------
+
+    /**
+     * Downloads [m] into private storage, resuming a partial download, and checks its SHA-256.
+     * Once done it's stored exactly like an unpacked bundled model, so loading works the same
+     * and needs no network afterwards.
+     */
+    private fun download(m: BundledModel): File {
+        val url = m.url ?: throw LlmError("not_downloadable", "This model is built into the app; there's nothing to download.")
+        val cancel = downloadCancel[m.id] ?: AtomicBoolean(false)
+        synchronized(lockFor(m.file)) {
+            val out = File(modelsDir, m.file)
+            if (isExtracted(m)) return out
+
+            val part = File(modelsDir, "${m.file}.part")
+            val total = m.sizeBytes
+            var have = if (part.exists()) part.length() else 0L
+            if (total > 0 && have > total) {
+                part.delete()
+                have = 0L
+            }
+            val free = DeviceProfile.freeStorage(modelsDir)
+            val need = (if (total > 0) total - have else 0L) + 64L * 1024 * 1024
+            if (free in 0 until need) {
+                throw LlmError("no_space", "Free up ${mb(need - free)} MB of storage to download this model (needs ${mb(need)} MB).")
+            }
+
+            // Resuming: hash what's already on disk so the final check covers the whole file.
+            val digest = MessageDigest.getInstance("SHA-256")
+            val buf = ByteArray(1 shl 20)
+            if (have > 0) {
+                part.inputStream().use { input ->
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        digest.update(buf, 0, n)
+                    }
+                }
+            }
+
+            var received = have
+            var lastEmit = 0L
+            fun progress(force: Boolean = false) {
+                val now = SystemClock.elapsedRealtime()
+                if (!force && now - lastEmit < 250) return
+                lastEmit = now
+                emit(mapOf("type" to "download", "id" to m.id, "received" to received, "total" to total,
+                    "progress" to if (total > 0) received.toDouble() / total else null))
+            }
+            progress(force = true)
+
+            if (total <= 0 || have < total) {
+                val conn = openDownload(url, have)
+                try {
+                    val code = conn.responseCode
+                    if (have > 0 && code == 200) {
+                        // The server ignored the Range header: start over.
+                        have = 0L
+                        received = 0L
+                        digest.reset()
+                    } else if (code !in 200..299) {
+                        throw LlmError("download_failed", "The download failed (HTTP $code). Check your connection and try again.")
+                    }
+                    conn.inputStream.use { input ->
+                        FileOutputStream(part, have > 0).use { output ->
+                            while (true) {
+                                if (cancel.get()) throw LlmError("cancelled", "Download paused. Tap download to resume.")
+                                val n = input.read(buf)
+                                if (n < 0) break
+                                output.write(buf, 0, n)
+                                digest.update(buf, 0, n)
+                                received += n
+                                progress()
+                            }
+                            output.fd.sync()
+                        }
+                    }
+                } catch (e: java.io.IOException) {
+                    throw LlmError("download_failed", "The download stopped (${e.message ?: "network error"}). Tap download to resume.")
+                } finally {
+                    conn.disconnect()
+                }
+            }
+            progress(force = true)
+
+            if (total > 0 && part.length() != total) {
+                throw LlmError("download_failed", "The download is incomplete. Tap download to resume.")
+            }
+            val sha = digest.digest().joinToString("") { "%02x".format(it) }
+            if (m.sha256.isNotEmpty() && sha != m.sha256) {
+                part.delete()
+                throw LlmError("checksum", "The downloaded file was damaged. Download it again.")
+            }
+            if (!part.renameTo(out)) throw LlmError("download_failed", "Couldn't save the model to app storage.")
+            File(modelsDir, "${m.file}.ok").writeText(sha)
+            Log.i(TAG, "Downloaded ${m.file}: ${mb(out.length())} MB")
+            emit(mapOf("type" to "download", "id" to m.id, "received" to out.length(), "total" to out.length(), "progress" to 1.0, "done" to true))
+            return out
+        }
+    }
+
+    /** Opens [url] from byte [from], following redirects by hand so the Range header survives them. */
+    private fun openDownload(url: String, from: Long): java.net.HttpURLConnection {
+        var target = java.net.URL(url)
+        repeat(8) {
+            val conn = target.openConnection() as java.net.HttpURLConnection
+            conn.instanceFollowRedirects = false
+            conn.connectTimeout = 20_000
+            conn.readTimeout = 60_000
+            conn.setRequestProperty("User-Agent", "RabbitAI-Android")
+            if (from > 0) conn.setRequestProperty("Range", "bytes=$from-")
+            val code = try {
+                conn.responseCode
+            } catch (e: java.io.IOException) {
+                conn.disconnect()
+                throw LlmError("download_failed", "Couldn't reach the download server. Check your internet connection.")
+            }
+            if (code !in 300..399) return conn
+            val location = conn.getHeaderField("Location")
+            conn.disconnect()
+            if (location.isNullOrEmpty()) throw LlmError("download_failed", "The download server sent a broken redirect.")
+            target = java.net.URL(target, location)
+            if (target.protocol != "https") throw LlmError("download_failed", "Refusing a non-HTTPS download.")
+        }
+        throw LlmError("download_failed", "Too many redirects from the download server.")
     }
 
     // ---- Inference (infer thread only) -------------------------------------------------
@@ -385,6 +666,13 @@ class LocalLlmPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, EventChan
     override fun onTrimMemory(level: Int) {
         @Suppress("DEPRECATION")
         val critical = level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL || level >= ComponentCallbacks2.TRIM_MEMORY_COMPLETE
+        if (critical && embedHandle != 0L) {
+            infer.execute {
+                val e = embedHandle
+                embedHandle = 0L
+                if (e != 0L) NativeLlm.nativeEmbedFree(e)
+            }
+        }
         if (critical && !generating && handle != 0L) {
             infer.execute {
                 if (!generating && handle != 0L) {
